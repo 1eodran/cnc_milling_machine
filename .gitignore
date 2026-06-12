@@ -1,0 +1,20 @@
+# 비밀 정보 (API 키)
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# 가상환경
+.venv/
+venv/
+
+# 생성물 (pipeline/etl.py 로 재생성 가능)
+*.db
+
+# 로컬 도구·로그
+.claude/
+test_output.txt
+*.log

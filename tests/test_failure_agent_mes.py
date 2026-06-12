@@ -1,0 +1,52 @@
+import sqlite3
+import pytest
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+
+@pytest.fixture
+def mes_db(tmp_path):
+    db = tmp_path / "test.db"
+    conn = sqlite3.connect(db)
+    conn.execute("""
+        CREATE TABLE mes_production (
+            batch_id TEXT, machine_id TEXT, production_date TEXT,
+            produced_qty INTEGER, shift TEXT
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE mes_defect (
+            batch_id TEXT, defect_qty INTEGER, defect_rate REAL, defect_type TEXT
+        )
+    """)
+    conn.execute("""
+        INSERT INTO mes_production VALUES
+        ('B001','M001','2024-01-15',500,'주간'),
+        ('B002','M001','2024-01-16',480,'주간')
+    """)
+    conn.execute("""
+        INSERT INTO mes_defect VALUES
+        ('B001',25,5.0,'치수불량'),
+        ('B002', 5,1.0,'표면불량')
+    """)
+    conn.commit()
+    conn.close()
+    return db
+
+
+def test_get_defect_history(monkeypatch, mes_db):
+    import agents.failure_agent as m
+    monkeypatch.setattr(m, "DB_PATH", mes_db)
+    result = m.get_defect_history_tool.invoke({"machine_id": "M001", "limit": 10})
+    assert "M001" in result
+    assert "치수불량" in result or "표면불량" in result
+
+
+def test_get_defect_type_breakdown(monkeypatch, mes_db):
+    import agents.failure_agent as m
+    monkeypatch.setattr(m, "DB_PATH", mes_db)
+    result = m.get_defect_type_breakdown_tool.invoke({})
+    assert "치수불량" in result
+    assert "표면불량" in result

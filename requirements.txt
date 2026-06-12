@@ -1,0 +1,16 @@
+pandas
+sqlalchemy
+requests
+pydantic
+python-dotenv
+jupyter
+scikit-learn
+joblib
+langchain>=0.1.0
+langchain-groq
+langchain-core
+langchain-community
+streamlit
+plotly
+Pillow
+pytest
