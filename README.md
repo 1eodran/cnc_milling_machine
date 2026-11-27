@@ -144,7 +144,7 @@
 ## 프로젝트 구조
 
 ```
-cnc-milling-ai-agent/
+cnc-milling-machine/
 ├── app.py                   # Streamlit 4탭 앱
 ├── pipeline/etl.py          # CSV → SQLite 적재
 ├── agents/
