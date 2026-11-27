@@ -1,4 +1,4 @@
-# 🏭 CNC 밀링 머신 — 설비고장 예측 & 구매수요 예측 AI Agent
+# CNC 밀링 머신 — 설비고장 예측 & 구매수요 예측 AI Agent
 
 CNC 밀링 머신의 **센서·ERP·MES 데이터를 하나의 AI 에이전트 대시보드로 통합**하여,
 설비 고장을 사전 예측하고 공구 구매 시점을 자동 권장하는 제조 데이터 분석 시스템입니다.
@@ -37,7 +37,7 @@ CNC 밀링 머신의 **센서·ERP·MES 데이터를 하나의 AI 에이전트 �
 ## 프로젝트 구조
 
 ```
-side_project/
+cnc-milling-ai-agent/
 ├── app.py                   # Streamlit 4탭 앱
 ├── pipeline/etl.py          # CSV → SQLite 적재 (5개 테이블)
 ├── agents/
