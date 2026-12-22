@@ -42,6 +42,38 @@ def _action_guide(prob: float) -> str:
     return "정상 가동 유지"
 
 
+# 과부하 한도: 공구 마모(분) × 토크(Nm). 품질이 낮은 등급일수록 낮다
+OVERLOAD_LIMIT = {"L": 11000, "M": 12000, "H": 13000}
+
+
+def check_failure_types(
+    air_temperature: float,
+    process_temperature: float,
+    rotational_speed: float,
+    torque: float,
+    tool_wear: float,
+    machine_type: str,
+) -> dict[str, str]:
+    """기준을 벗어난 고장 유형과 그 이유. 모델이 아니라 규칙으로 판정한다."""
+    found = {}
+    if tool_wear > 200:
+        found["TWF"] = f"공구 마모 과다 ({tool_wear:g}분, 기준 200분 이하)"
+
+    temp_diff = round(process_temperature - air_temperature, 1)
+    if temp_diff < 8.6 and rotational_speed < 1380:
+        found["HDF"] = (f"방열 부족 (온도 차이 {temp_diff:.1f}K, 회전속도 {rotational_speed:,.0f}RPM. "
+                        "기준 8.6K 이상 또는 1,380RPM 이상)")
+
+    power_w = torque * rotational_speed * (2 * 3.14159 / 60)
+    if not (3500 <= power_w <= 9000):
+        found["PWF"] = f"출력 이상 ({power_w:,.0f}W, 기준 3,500~9,000W)"
+
+    load, limit = tool_wear * torque, OVERLOAD_LIMIT[machine_type]
+    if load > limit:
+        found["OSF"] = f"과부하 (공구 마모 × 토크 {load:,.0f}, {machine_type} 등급 기준 {limit:,} 이하)"
+    return found
+
+
 def predict_failure(
     air_temperature: float,
     process_temperature: float,
@@ -60,21 +92,15 @@ def predict_failure(
     }])
     prob = float(_get_model().predict_proba(features)[0][1])
 
-    causes = []
-    if tool_wear > 200:
-        causes.append(f"공구 마모 과다 ({tool_wear:g}분 > 200분 임계값)")
-    temp_diff = process_temperature - air_temperature
-    if temp_diff < 8.6:
-        causes.append(f"온도 차이 부족 ({temp_diff:.1f}K — 방열 불량 우려)")
-    power_w = torque * rotational_speed * (2 * 3.14159 / 60)
-    if not (3500 <= power_w <= 9000):
-        causes.append(f"비정상 출력 파워 ({power_w:.0f}W, 정상: 3500~9000W)")
+    found = check_failure_types(air_temperature, process_temperature, rotational_speed,
+                                torque, tool_wear, machine_type)
 
     return {
         "failure_probability": prob,
         "risk_level": _risk_label(prob),
         "action": _action_guide(prob),
-        "causes": causes,
+        "failure_types": list(found),
+        "causes": list(found.values()),
     }
 
 

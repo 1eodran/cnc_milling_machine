@@ -27,6 +27,7 @@ class PredictionResult(BaseModel):
     failure_probability: float
     risk_level: str
     action: str
+    failure_types: list[Literal["TWF", "HDF", "PWF", "OSF"]]
     causes: list[str]
 
 

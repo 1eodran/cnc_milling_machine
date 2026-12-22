@@ -91,3 +91,23 @@ def test_torque_is_not_raised_when_power_is_enough():
 
 def test_suggest_rejects_invalid_value():
     assert client.post("/suggest", json=NORMAL | {"machine_type": "X"}).status_code == 422
+
+
+@pytest.mark.parametrize("change, expected", [
+    ({}, []),
+    ({"tool_wear": 200}, []),
+    ({"tool_wear": 201}, ["TWF"]),
+    # 방열: 온도 차이가 작아도 회전이 빠르면 괜찮다
+    ({"air_temperature": 300.1, "rotational_speed": 1379}, ["HDF"]),
+    ({"air_temperature": 300.1, "rotational_speed": 1380}, []),
+    ({"air_temperature": 300.0, "rotational_speed": 1379}, []),  # 차이가 딱 8.6K
+    ({"torque": 20}, ["PWF"]),
+    # 과부하: 같은 200분 × 55.1Nm = 11,020이라도 등급마다 한도가 다르다
+    ({"tool_wear": 200, "torque": 55.1, "machine_type": "L"}, ["OSF"]),
+    ({"tool_wear": 200, "torque": 55.1, "machine_type": "M"}, []),
+    ({"tool_wear": 200, "torque": 55, "machine_type": "L"}, []),  # 딱 11,000
+])
+def test_failure_types_follow_the_rules(change, expected):
+    body = client.post("/predict", json=NORMAL | change).json()
+    assert body["failure_types"] == expected
+    assert len(body["causes"]) == len(expected)

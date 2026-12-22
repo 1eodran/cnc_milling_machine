@@ -57,21 +57,6 @@ def _risk_class(prob: float) -> str:
     return "normal"
 
 
-def _get_risk_types(tool_wear: float, air_temp: float, proc_temp: float,
-                    torque: float, rpm: float) -> list:
-    types = []
-    if tool_wear > 200:
-        types.append("TWF")
-    if (proc_temp - air_temp) < 8.6:
-        types.append("HDF")
-    power = torque * rpm * (2 * 3.14159 / 60)
-    if not (3500 <= power <= 9000):
-        types.append("PWF")
-    if torque > 60 and rpm > 2000:
-        types.append("OSF")
-    return types
-
-
 # ── 고장 예측 결과 화면 ─────────────────────────────────────────────
 _FAIL_MAP = {
     "TWF": ["스핀들", "공구"],
@@ -81,9 +66,9 @@ _FAIL_MAP = {
 }
 
 
-def result_html(prediction: dict, risk_types: list) -> str:
+def result_html(prediction: dict) -> str:
     prob = prediction["failure_probability"]
-    risky = {part for ft in risk_types for part in _FAIL_MAP[ft]}
+    risky = {part for ft in prediction["failure_types"] for part in _FAIL_MAP[ft]}
     causes = "".join(f"<li>{escape(c)}</li>" for c in prediction["causes"])
     ticks = "".join(f'<span style="left:{p}%">{t}</span>'
                     for p, t in [(30, "주의 30"), (60, "경고 60"), (80, "위험 80")])
@@ -357,8 +342,8 @@ def prediction_tab() -> None:
                 '<p class="note">실제 센서 대신 값을 직접 넣습니다. '
                 '값을 바꾸며 언제 위험해지는지 확인해 보세요.</p>')
         st.slider("토크 (Nm) :gray[모터, 스핀들, 테이블]", 0.0, 100.0, step=0.1, format="%.1f", key="torque")
-        st.slider("회전속도 (RPM) :gray[모터, 스핀들, 테이블]", 1000, 3000, step=1, key="rotational_speed")
-        st.slider("공구 마모 (분) :gray[공구, 스핀들]", 0, 300, key="tool_wear")
+        st.slider("회전속도 (RPM) :gray[모터, 냉각계통]", 1000, 3000, step=1, key="rotational_speed")
+        st.slider("공구 마모 (분) :gray[공구, 스핀들, 테이블]", 0, 300, key="tool_wear")
         st.slider("공기 온도 (K) :gray[냉각계통]", 290.0, 315.0, step=0.1, format="%.1f", key="air_temperature")
         st.slider("공정 온도 (K) :gray[냉각계통]", 300.0, 325.0, step=0.1, format="%.1f", key="process_temperature")
         st.segmented_control("제품 등급", ["L", "M", "H"], key="machine_type", required=True,
@@ -371,11 +356,7 @@ def prediction_tab() -> None:
             st.error("고장 예측 API에 연결할 수 없습니다. "
                      "`uvicorn api.main:app --port 8000`을 실행했는지 확인하세요.")
         else:
-            risk_types = _get_risk_types(
-                sensor["tool_wear"], sensor["air_temperature"], sensor["process_temperature"],
-                sensor["torque"], sensor["rotational_speed"],
-            )
-            st.html(result_html(prediction, risk_types))
+            st.html(result_html(prediction))
             options = _call_api("/suggest", sensor)
             if options is None:
                 st.html('<p class="note">조건을 바꾼 결과를 계산하지 못했습니다.</p>')
