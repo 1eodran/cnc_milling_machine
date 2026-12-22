@@ -24,7 +24,7 @@ sys.path.insert(0, str(ROOT_DIR))
 from agents.failure_agent import run_failure_agent
 from agents.procurement_agent import run_procurement_agent
 from agents.router import choose_agent
-from machine_drawing import machine_html, roles_html
+from machine_drawing import machine_html
 
 # ── 페이지 설정 ──────────────────────────────────────────────────────
 st.set_page_config(
@@ -93,7 +93,6 @@ def result_html(prediction: dict, risk_types: list) -> str:
       <div class="level"><i></i>{escape(prediction["risk_level"])}</div>
       <div class="action">{escape(prediction["action"])}</div>
       {f"<ul>{causes}</ul>" if causes else '<div class="note">기준을 벗어난 값이 없습니다.</div>'}
-      {f'<div class="check">확인할 부품</div><ul class="roles">{roles_html(risky)}</ul>' if risky else ""}
     </div>
     {machine_html(risky, _risk_class(prob))}
   </div>

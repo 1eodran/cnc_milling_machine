@@ -63,12 +63,7 @@ def machine_html(risky: set, risk: str) -> str:
     image = b64encode(_svg(risky, risk).encode()).decode()
     alt = f"확인할 부품: {', '.join(p for p in PARTS if p in risky)}" if risky else "확인할 부품 없음"
     labels = "".join(
-        f'<span class="{"on" if name in risky else ""}" style="left:{x}%;top:{y}%" title="{role}">{name}</span>'
+        f'<span class="{"on" if name in risky else ""}" style="left:{x}%;top:{y}%" tabindex="0">{name}<em>{role}</em></span>'
         for name, (x, y, role) in PARTS.items()
     )
     return (f'<div class="machine"><img src="data:image/svg+xml;base64,{image}" alt="{alt}">{labels}</div>')
-
-
-def roles_html(risky: set) -> str:
-    """확인할 부품이 무슨 일을 하는지 한 줄씩."""
-    return "".join(f"<li><b>{p}</b> {PARTS[p][2]}</li>" for p in PARTS if p in risky)
