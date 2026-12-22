@@ -1,0 +1,25 @@
+set,question,agent
+tune,지금 부족한 부품있어?,procurement
+tune,공구 마모가 210분이면 위험한가요?,failure
+tune,엔드밀 재고 얼마나 남았어?,procurement
+tune,이번 주에 주문해야 할 공구 알려줘,procurement
+tune,드릴은 언제 다 떨어져?,procurement
+tune,발주하면 며칠 걸려?,procurement
+tune,최근 고장 사례 보여줘,failure
+tune,토크가 65면 설비 괜찮아?,failure
+tune,공구 때문에 생긴 고장이 몇 건이야?,failure
+tune,M001 설비 불량 이력 알려줘,failure
+tune,고장 유형별 비율이 어떻게 돼?,failure
+tune,공구 온도가 높으면 어떻게 해야 해?,failure
+check,뭐부터 사야 해?,procurement
+check,공구별 단가 알려줘,procurement
+check,드릴 8mm 몇 개 남았어?,procurement
+check,다음 달까지 쓸 수량이 충분해?,procurement
+check,구매 마감이 가장 빠른 건 뭐야?,procurement
+check,지난번에 엔드밀 몇 개 샀어?,procurement
+check,공구 마모 고장은 왜 생겨?,failure
+check,회전속도 1300에 토크 68이면 고장 날까?,failure
+check,공구를 220분 썼는데 계속 돌려도 돼?,failure
+check,치수불량이 제일 많은 설비는?,failure
+check,정상 설비랑 고장 설비 센서 평균 비교해줘,failure
+check,설비 점검 주문이 필요한 상태야?,failure

@@ -13,53 +13,15 @@ ChatOpenAI.bind_tools() + tool calling 루프로 대체 (더 안정적).
 
 from pathlib import Path
 
-import joblib
-import pandas as pd
 from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
 from langchain_groq import ChatGroq
 from sqlalchemy import create_engine, text
 
+from models.predictor import TYPE_CODE_MAP, predict_failure
+
 ROOT_DIR = Path(__file__).resolve().parents[1]
-MODEL_PATH = ROOT_DIR / "models" / "failure_model.pkl"
 DB_PATH = ROOT_DIR / "data" / "predictive_maintenance.db"
-
-# type_code: ETL에서 astype('category').cat.codes → 알파벳순 H=0, L=1, M=2
-TYPE_CODE_MAP = {"H": 0, "L": 1, "M": 2}
-
-_model = None
-
-
-def _get_model():
-    global _model
-    if _model is None:
-        if not MODEL_PATH.exists():
-            raise FileNotFoundError(
-                f"모델 파일 없음: {MODEL_PATH}\n"
-                "python models/train_model.py 를 먼저 실행하세요."
-            )
-        _model = joblib.load(MODEL_PATH)
-    return _model
-
-
-def _risk_label(prob: float) -> str:
-    if prob < 0.3:
-        return "정상 (LOW)"
-    if prob < 0.6:
-        return "주의 (MEDIUM)"
-    if prob < 0.8:
-        return "경고 (HIGH)"
-    return "위험 (CRITICAL)"
-
-
-def _action_guide(prob: float) -> str:
-    if prob >= 0.8:
-        return "즉시 가동 중단 및 점검 필요"
-    if prob >= 0.6:
-        return "24시간 내 점검 필요"
-    if prob >= 0.3:
-        return "이번 주 내 정기 점검 권장"
-    return "정상 가동 유지"
 
 
 @tool
@@ -81,40 +43,20 @@ def predict_failure_tool(
       - tool_wear            : 공구 마모 (분),    예: 100
       - machine_type         : 설비 등급 'L'/'M'/'H' (기본값: 'M')
     """
-    model = _get_model()
-    type_code = TYPE_CODE_MAP.get(machine_type.upper(), 2)
-
-    features = pd.DataFrame([{
-        "air_temperature": air_temperature,
-        "process_temperature": process_temperature,
-        "rotational_speed": rotational_speed,
-        "torque": torque,
-        "tool_wear": tool_wear,
-        "type_code": type_code,
-    }])
-
-    prob = float(model.predict_proba(features)[0][1])
-    risk = _risk_label(prob)
-    action = _action_guide(prob)
-
-    causes = []
-    if tool_wear > 200:
-        causes.append(f"공구 마모 과다 ({tool_wear}분 > 200분 임계값)")
-    temp_diff = process_temperature - air_temperature
-    if temp_diff < 8.6:
-        causes.append(f"온도 차이 부족 ({temp_diff:.1f}K — 방열 불량 우려)")
-    power_w = torque * rotational_speed * (2 * 3.14159 / 60)
-    if not (3500 <= power_w <= 9000):
-        causes.append(f"비정상 출력 파워 ({power_w:.0f}W, 정상: 3500~9000W)")
+    machine_type = machine_type.upper()
+    result = predict_failure(
+        air_temperature, process_temperature, rotational_speed, torque, tool_wear,
+        machine_type if machine_type in TYPE_CODE_MAP else "M",
+    )
 
     lines = [
-        f"고장 확률  : {prob * 100:.1f}%",
-        f"위험 등급  : {risk}",
-        f"권장 조치  : {action}",
+        f"고장 확률  : {result['failure_probability'] * 100:.1f}%",
+        f"위험 등급  : {result['risk_level']}",
+        f"권장 조치  : {result['action']}",
     ]
-    if causes:
+    if result["causes"]:
         lines.append("위험 요인  :")
-        lines.extend(f"  - {c}" for c in causes)
+        lines.extend(f"  - {c}" for c in result["causes"])
 
     return "\n".join(lines)
 
