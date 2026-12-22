@@ -23,6 +23,7 @@ sys.path.insert(0, str(ROOT_DIR))
 from agents.failure_agent import run_failure_agent
 from agents.procurement_agent import run_procurement_agent
 from agents.router import choose_agent
+from machine_drawing import machine_html, roles_html
 
 # ── 페이지 설정 ──────────────────────────────────────────────────────
 st.set_page_config(
@@ -77,27 +78,10 @@ _FAIL_MAP = {
     "OSF": ["스핀들", "테이블"],
 }
 
-# 부품 위치 (왼쪽, 위, 너비, 높이: 그림 크기에 대한 %)
-_MACHINE_PARTS = {
-    "모터": (0, 11, 29, 33),
-    "스핀들": (33, 0, 34, 44),
-    "냉각계통": (71, 11, 29, 33),
-    "공구": (40, 47, 20, 20),
-    "테이블": (12, 70, 76, 30),
-}
-
-
-def machine_html(risk_types: list) -> str:
-    risky = {part for ft in risk_types for part in _FAIL_MAP[ft]}
-    return '<div class="machine">' + "".join(
-        f'<div class="{"on" if name in risky else ""}" '
-        f'style="left:{x}%;top:{y}%;width:{w}%;height:{h}%">{name}</div>'
-        for name, (x, y, w, h) in _MACHINE_PARTS.items()
-    ) + "</div>"
-
 
 def result_html(prediction: dict, risk_types: list) -> str:
     prob = prediction["failure_probability"]
+    risky = {part for ft in risk_types for part in _FAIL_MAP[ft]}
     causes = "".join(f"<li>{escape(c)}</li>" for c in prediction["causes"])
     ticks = "".join(f'<span style="left:{p}%">{t}</span>'
                     for p, t in [(30, "주의 30"), (60, "경고 60"), (80, "위험 80")])
@@ -108,8 +92,9 @@ def result_html(prediction: dict, risk_types: list) -> str:
       <div class="level"><i></i>{escape(prediction["risk_level"])}</div>
       <div class="action">{escape(prediction["action"])}</div>
       {f"<ul>{causes}</ul>" if causes else '<div class="note">기준을 벗어난 값이 없습니다.</div>'}
+      {f'<div class="check">확인할 부품</div><ul class="roles">{roles_html(risky)}</ul>' if risky else ""}
     </div>
-    {machine_html(risk_types)}
+    {machine_html(risky, _risk_class(prob))}
   </div>
   <div class="meter">
     <div class="head"><span>고장 확률</span><span class="num">{prob * 100:.1f}%</span></div>
@@ -292,7 +277,9 @@ def prediction_tab() -> None:
             for name in _EXAMPLES:
                 st.button(name, on_click=_load_example, args=(name,), width="stretch")
 
-        st.html('<div class="section">설비 상태</div>')
+        st.html('<div class="section">설비 상태</div>'
+                '<p class="note">실제 센서 대신 값을 직접 넣습니다. '
+                '값을 바꾸며 언제 위험해지는지 확인해 보세요.</p>')
         st.slider("토크 (Nm)", 0.0, 100.0, step=0.1, format="%.1f", key="torque")
         st.slider("회전속도 (RPM)", 1000, 3000, step=1, key="rotational_speed")
         st.slider("공구 마모 (분)", 0, 300, key="tool_wear")

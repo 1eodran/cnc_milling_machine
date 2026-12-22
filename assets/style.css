@@ -21,13 +21,16 @@
 .result .top { display: flex; justify-content: space-between; align-items: center; gap: 1.5rem; flex-wrap: wrap; }
 .result .level { display: flex; align-items: center; gap: 0.6rem; font-size: 0.95rem; font-weight: 600; }
 .result .level i { width: 0.8rem; height: 0.8rem; border-radius: 50%; background: var(--risk); }
-.result .action { font-size: 1.6rem; font-weight: 700; letter-spacing: -0.025em; line-height: 1.2; margin: 0.4rem 0 0.9rem; word-break: keep-all; }
+.result .action { font-size: 1.6rem; font-weight: 700; letter-spacing: -0.025em; line-height: 1.2; text-wrap: balance; margin: 0.4rem 0 0.9rem; word-break: keep-all; }
 .result ul { margin: 0; padding-left: 1.1rem; font-size: 0.925rem; line-height: 1.6; word-break: keep-all; }
 .result .words { flex: 1 1 14rem; }
-.machine { position: relative; flex: 0 0 210px; height: 140px; font-size: 0.75rem; }
-.machine div { position: absolute; display: grid; place-items: center; border-radius: 6px; background: var(--soft); box-shadow: inset 0 0 0 1px var(--line); }
-.machine .on { background: var(--risk); box-shadow: none; color: #fff; font-weight: 700; }
+.machine { position: relative; flex: 0 1 320px; min-width: 250px; font-size: 0.78rem; }
+.machine img { display: block; width: 100%; }
+.machine span { position: absolute; transform: translateY(-50%); padding: 0.1rem 0.4rem; border-radius: 5px; white-space: nowrap; }
+.machine .on { background: var(--risk); color: #fff; font-weight: 700; }
 .caution .machine .on { color: #1b2430; }
+.result .check { font-size: 0.875rem; font-weight: 600; margin: 0.9rem 0 0.2rem; }
+.result .roles { list-style: none; padding: 0; color: var(--sub); font-size: 0.875rem; }
 
 /* 확률 막대: 등급 경계 30 · 60 · 80%에 눈금 */
 .meter { margin-top: 1.25rem; }
