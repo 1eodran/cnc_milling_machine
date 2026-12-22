@@ -61,3 +61,33 @@ def test_agent_tool_returns_same_probability():
     from agents.failure_agent import predict_failure_tool
     prob = client.post("/predict", json=NORMAL).json()["failure_probability"]
     assert f"{prob * 100:.1f}%" in predict_failure_tool.invoke(NORMAL)
+
+
+RISKY = NORMAL | {"rotational_speed": 1300, "torque": 70, "tool_wear": 220, "machine_type": "L"}
+
+
+def test_normal_input_has_no_suggestion():
+    assert client.post("/suggest", json=NORMAL).json() == []
+
+
+@pytest.mark.parametrize("sensor", [
+    RISKY,
+    NORMAL | {"rotational_speed": 1300, "torque": 68, "tool_wear": 220},
+    NORMAL | {"torque": 40, "tool_wear": 215},
+])
+def test_suggestion_matches_prediction(sensor):
+    """제안한 조건을 /predict에 그대로 넣으면 같은 확률이 나와야 한다."""
+    options = client.post("/suggest", json=sensor).json()
+    assert options[0]["failure_probability"] < 0.3
+    for o in options:
+        again = client.post("/predict", json=sensor | o["changes"]).json()
+        assert again["failure_probability"] == pytest.approx(o["failure_probability"])
+
+
+def test_torque_is_not_raised_when_power_is_enough():
+    options = client.post("/suggest", json=NORMAL | {"torque": 40, "tool_wear": 215}).json()
+    assert all(o["changes"].get("torque", 0) <= 40 for o in options)
+
+
+def test_suggest_rejects_invalid_value():
+    assert client.post("/suggest", json=NORMAL | {"machine_type": "X"}).status_code == 422

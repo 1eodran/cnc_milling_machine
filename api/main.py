@@ -8,7 +8,7 @@ from typing import Literal
 from fastapi import FastAPI
 from pydantic import BaseModel, Field
 
-from models.predictor import predict_failure
+from models.predictor import predict_failure, suggest_changes
 
 app = FastAPI(title="CNC 설비 고장 예측 API")
 
@@ -30,6 +30,16 @@ class PredictionResult(BaseModel):
     causes: list[str]
 
 
+class Suggestion(BaseModel):
+    changes: dict[str, float]
+    failure_probability: float
+
+
 @app.post("/predict")
 def predict(sensor: SensorInput) -> PredictionResult:
     return predict_failure(**sensor.model_dump())
+
+
+@app.post("/suggest")
+def suggest(sensor: SensorInput) -> list[Suggestion]:
+    return suggest_changes(**sensor.model_dump())
