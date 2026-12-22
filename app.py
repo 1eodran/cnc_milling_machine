@@ -275,23 +275,20 @@ def order_rows_html(plan: list) -> str:
     return f'<div class="options orders">{rows}</div>'
 
 
-def order_html(plan: list) -> str:
-    """오늘(없으면 이번 주) 주문할 공구를 카드에 크게, 나머지는 아래에 보여 준다."""
-    urgent = [p for p in plan if p["urgency"] == "긴급"]
-    soon = [p for p in plan if p["urgency"] == "주의"]
-    if urgent:
-        risk, level, action, items = "critical", "주문 마감", f"오늘 {len(urgent)}종을 주문하세요", urgent
-    elif soon:
-        risk, level, action, items = "caution", "이번 주 마감", f"이번 주에 {len(soon)}종을 주문하세요", soon
+def order_card_html(items: list) -> str:
+    """지금 주문할 공구를 크게 보여 준다. items의 긴급도는 모두 같다."""
+    if not items:
+        risk, level, action = "normal", "여유", "지금 주문할 공구가 없습니다"
+    elif items[0]["urgency"] == "긴급":
+        risk, level, action = "critical", "주문 마감", f"오늘 {len(items)}종을 주문하세요"
     else:
-        risk, level, action, items = "normal", "여유", "지금 주문할 공구가 없습니다", []
+        risk, level, action = "caution", "이번 주 마감", f"이번 주에 {len(items)}종을 주문하세요"
 
     warnings = "".join(
         f"<li><b>{escape(p['tool_name'])}</b> 오늘 주문해도 약 {p['lead_time_days'] - p['days_left']}일 동안 재고가 없습니다</li>"
         for p in items if p["lead_time_days"] > p["days_left"]
     )
     total = sum(p["order_cost"] for p in items)
-    rest = [p for p in plan if p not in items]
     return f'''
 <div class="result {risk}">
   <div class="top">
@@ -303,9 +300,17 @@ def order_html(plan: list) -> str:
     {f'<div class="cost">예상 금액<div class="num">{total:,}원</div></div>' if items else ""}
   </div>
   {order_rows_html(items) if items else ""}
-</div>
-{f'<div class="section">다음 주문</div>{order_rows_html(rest)}' if rest else ""}
-<p class="note">주문 수량은 30일 사용량에 안전재고를 더한 값입니다.</p>'''
+</div>'''
+
+
+def order_sheet(items: list) -> bytes:
+    """주문서 CSV. 엑셀에서 한글이 깨지지 않게 BOM을 붙인다."""
+    columns = {
+        "tool_id": "공구 ID", "tool_name": "공구", "order_qty": "수량",
+        "unit_price": "단가(원)", "order_cost": "금액(원)",
+        "order_deadline": "주문 마감일", "lead_time_days": "납기(일)",
+    }
+    return pd.DataFrame(items)[list(columns)].rename(columns=columns).to_csv(index=False).encode("utf-8-sig")
 
 
 _EXAMPLES = {
@@ -379,7 +384,17 @@ with tab2:
     except Exception:
         st.warning("erp_inventory 테이블이 없습니다. `python pipeline/etl.py`를 실행하세요.")
     else:
-        st.html(order_html(plan))
+        # 오늘 주문할 것, 없으면 이번 주에 주문할 것
+        items = ([p for p in plan if p["urgency"] == "긴급"]
+                 or [p for p in plan if p["urgency"] == "주의"])
+        rest = [p for p in plan if p not in items]
+        st.html(order_card_html(items))
+        if items:
+            st.download_button("주문서 내려받기", order_sheet(items), f"주문서_{date.today()}.csv",
+                               "text/csv", on_click="ignore")
+        if rest:
+            st.html(f'<div class="section">다음 주문</div>{order_rows_html(rest)}')
+        st.html('<p class="note">주문 수량은 30일 사용량에 안전재고를 더한 값입니다.</p>')
 
 # ════════════════════════════════════════════════════════
 # Tab 3: AI 질의응답 (영구 채팅 이력)
