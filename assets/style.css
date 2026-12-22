@@ -9,6 +9,7 @@
 :is(.stButton, .stDownloadButton) button:active { transform: scale(0.97); }
 
 .app-title { font-size: 1.6rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; }
+.app-tagline { font-size: 1rem; font-weight: 500; line-height: 1.6; word-break: keep-all; }
 .app-sub, .note { color: var(--sub); font-size: 0.875rem; line-height: 1.5; }
 .options + .note { margin-top: 0.75rem; }
 .section { font-size: 1rem; font-weight: 600; margin: 1.75rem 0 0.5rem; }
@@ -88,8 +89,9 @@
 
 /* 제목 줄과 다크 모드 스위치 */
 .stAppHeader { background: none; pointer-events: none; }
-.app-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
-.theme-switch { flex: none; margin-right: -0.6875rem; width: 2.75rem; height: 2.75rem; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--sub); cursor: pointer; }
+.app-header { display: flex; align-items: flex-start; gap: 0.875rem; }
+.app-icon { flex: none; width: 4.5rem; height: 4.5rem; }
+.theme-switch { flex: none; margin: 0 -0.6875rem 0 auto; width: 2.75rem; height: 2.75rem; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--sub); cursor: pointer; }
 .theme-switch i { --icon: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMDAwIiBzdHJva2Utd2lkdGg9IjEuNzUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PGNpcmNsZSBjeD0iMTIiIGN5PSIxMiIgcj0iNCIvPjxwYXRoIGQ9Ik0xMiAzdjEuNU0xMiAxOS41VjIxTTMgMTJoMS41TTE5LjUgMTJIMjFNNS42IDUuNmwxLjEgMS4xTTE3LjMgMTcuM2wxLjEgMS4xTTUuNiAxOC40bDEuMS0xLjFNMTcuMyA2LjdsMS4xLTEuMSIvPjwvc3ZnPg=="); width: 1.375rem; height: 1.375rem; background: currentColor; -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat; }
 .theme-switch[aria-checked="true"] i { --icon: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMDAwIiBzdHJva2Utd2lkdGg9IjEuNzUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBhdGggZD0iTTIwIDE0LjVBOC41IDguNSAwIDAgMSA5LjUgNGE4LjUgOC41IDAgMSAwIDEwLjUgMTAuNXoiLz48L3N2Zz4="); }
 .theme-switch:active { background: var(--soft); }
