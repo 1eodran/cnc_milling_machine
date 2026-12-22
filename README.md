@@ -115,7 +115,7 @@
 
 고장 유형 값(TWF, HDF, PWF, OSF, RNF)은 고장 여부와 직접 연결돼 예측 시점에 알 수 없는 정보입니다. 학습 스크립트(`models/train_model.py`)에서는 이를 빼고 센서 5개와 설비 등급만 사용합니다. 고장 비율이 낮아 `class_weight="balanced"`를 적용했고, 학습·평가 데이터는 고장 비율을 맞춰 8:2로 나눕니다.
 
-> `notebooks/02_model.ipynb`는 이 값들을 제거하기 전의 실험입니다. 해당 노트북의 정확도는 모델 성능으로 볼 수 없습니다.
+> 처음에는 이 값들을 넣어 정확도가 99.9%로 나왔습니다. `notebooks/02_model.ipynb`도 지금은 이 값들을 빼고 `models/train_model.py`와 같은 설정으로 학습합니다.
 
 ### 고장 판정 기준값 비교
 
@@ -197,7 +197,7 @@ cnc_milling_machine/
 │   ├── compare_threshold.py # 판정 기준값 비교
 │   └── failure_model.pkl    # 학습된 모델
 ├── data/                    # 센서 CSV, 합성 ERP/MES, 생성 스크립트
-├── notebooks/               # EDA, 초기 모델 실험
+├── notebooks/               # EDA, 모델 학습 과정
 ├── docs/                    # 설계 문서, 화면 이미지
 └── tests/                   # pytest
 ```
