@@ -11,7 +11,6 @@ from html import escape
 from pathlib import Path
 
 import pandas as pd
-import plotly.graph_objects as go
 import requests
 from groq import GroqError
 import streamlit as st
@@ -133,52 +132,59 @@ def suggestions_html(options: list, sensor: dict) -> str:
 
 
 # ── 설비 현황 히트맵 ─────────────────────────────────────────────────
-_HEATMAP_SHAPES = {
-    "스핀들":   {"x0": 0.38, "y0": 0.52, "x1": 0.62, "y1": 0.82, "lx": 0.50, "ly": 0.67},
-    "공구":     {"x0": 0.43, "y0": 0.36, "x1": 0.57, "y1": 0.52, "lx": 0.50, "ly": 0.44},
-    "냉각계통": {"x0": 0.68, "y0": 0.52, "x1": 0.92, "y1": 0.78, "lx": 0.80, "ly": 0.65},
-    "모터":     {"x0": 0.08, "y0": 0.52, "x1": 0.32, "y1": 0.78, "lx": 0.20, "ly": 0.65},
-    "테이블":   {"x0": 0.18, "y0": 0.12, "x1": 0.82, "y1": 0.36, "lx": 0.50, "ly": 0.24},
-}
-
-_FAIL_TO_COMPONENT = {
-    "twf": ["스핀들", "공구"],
-    "hdf": ["냉각계통"],
-    "pwf": ["모터"],
-    "osf": ["스핀들", "테이블"],
-    "rnf": [],
+_CAUSES = {
+    "twf": ("공구 마모", "공구를 약 200분 넘게 썼을 때"),
+    "hdf": ("방열 불량", "온도 차이가 작고 회전이 느릴 때"),
+    "pwf": ("출력 이상", "출력이 3,500~9,000W를 벗어날 때"),
+    "osf": ("과부하", "많이 닳은 공구에 큰 토크가 걸릴 때"),
 }
 
 
-def make_heatmap_figure(fail_counts: dict) -> go.Figure:
-    max_count = max(fail_counts.values(), default=1)
-    fig = go.Figure()
-    fig.add_shape(type="rect", x0=0.02, y0=0.02, x1=0.98, y1=0.98,
-                  fillcolor="#ecf0f1", line=dict(color="#7f8c8d", width=2))
-    fig.add_annotation(x=0.50, y=0.93, text="<b>부품별 누적 고장 히트맵</b>",
-                       showarrow=False, font=dict(size=12, color="#2c3e50"))
+def _bar_html(share: float, strong: bool = False) -> str:
+    return f'<div class="track{" strong" if strong else ""}"><b style="width:{share:.1%}"></b></div>'
 
-    for name, s in _HEATMAP_SHAPES.items():
-        count     = fail_counts.get(name, 0)
-        intensity = count / max_count
-        r = 255
-        g = int(255 * (1 - intensity * 0.85))
-        b = int(255 * (1 - intensity))
-        fill = f"rgb({r},{g},{b})"
 
-        fig.add_shape(type="rect", x0=s["x0"], y0=s["y0"], x1=s["x1"], y1=s["y1"],
-                      fillcolor=fill, line=dict(color="#7f8c8d", width=1.5))
-        fig.add_annotation(x=s["lx"], y=s["ly"],
-                           text=f"<b>{name}</b><br>{count}건",
-                           showarrow=False, font=dict(size=10, color="#2c3e50"))
+def status_html(df: pd.DataFrame) -> str:
+    """가장 많은 고장 원인을 크게, 그 아래에 원인별 건수를 보여 준다."""
+    failed = df[df["machine_failure"] == 1]
+    counts = failed[list(_CAUSES)].sum().sort_values(ascending=False)
+    top = counts.index[0]
+    rows = "".join(f'''
+<div>
+  <div class="what">{_CAUSES[c][0]}<small>{_CAUSES[c][1]}</small></div>
+  {_bar_html(n / counts.iloc[0], c == top)}
+  <div class="to"><span class="num">{n}건</span><small>{", ".join(_FAIL_MAP[c.upper()])}</small></div>
+</div>''' for c, n in counts.items())
+    others = int((failed[list(_CAUSES)].sum(axis=1) == 0).sum())
+    overlap = int((failed[list(_CAUSES)].sum(axis=1) > 1).sum())
+    return f'''
+<div class="result warning">
+  <div class="top">
+    <div class="words">
+      <div class="level"><i></i>가장 많은 고장 원인</div>
+      <div class="action">{_CAUSES[top][0]} {counts.iloc[0]}건</div>
+      <div class="note">기록 {len(df):,}건 중 고장 {len(failed):,}건 ({len(failed) / len(df):.1%})</div>
+    </div>
+    {machine_html(set(_FAIL_MAP[top.upper()]), "warning")}
+  </div>
+</div>
+<div class="section">고장 원인</div>
+<div class="options causes">{rows}</div>
+<p class="note">원인이 겹친 고장 {overlap}건은 각각 셌고, 원인이 없는 고장 {others}건은 뺐습니다.</p>'''
 
-    fig.update_layout(
-        xaxis=dict(range=[0, 1], showticklabels=False, showgrid=False, zeroline=False),
-        yaxis=dict(range=[0, 1], showticklabels=False, showgrid=False, zeroline=False),
-        height=380, margin=dict(t=10, b=10, l=10, r=10),
-        plot_bgcolor="#f8f9fa", paper_bgcolor="rgba(0,0,0,0)", showlegend=False,
+
+def failure_rate_html(df: pd.DataFrame, column: str, edges: list, unit: str) -> str:
+    """값의 구간별 고장 비율. 막대 전체 길이는 50%이고, 가장 높은 구간만 강조한다."""
+    bins = pd.cut(df[column], [-float("inf"), *edges, float("inf")], right=False)
+    stats = df.groupby(bins, observed=False)["machine_failure"].agg(["mean", "sum", "count"])
+    names = [f"{edges[0]}{unit} 미만", *(f"{a}~{b}{unit}" for a, b in zip(edges, edges[1:])), f"{edges[-1]}{unit} 이상"]
+    highest = stats["mean"].max()
+    rows = "".join(
+        f'<div><div>{name}</div>{_bar_html(min(r["mean"] / 0.5, 1), r["mean"] == highest)}'
+        f'<div class="to"><span class="num">{r["mean"]:.1%}</span><small>{r["count"]:,.0f}건 중 {r["sum"]:.0f}건</small></div></div>'
+        for name, (_, r) in zip(names, stats.iterrows())
     )
-    return fig
+    return f'<div class="options rates">{rows}</div>'
 
 
 # ── 채팅 이력 DB 헬퍼 ────────────────────────────────────────────────
@@ -515,76 +521,29 @@ with tab3:
 # ════════════════════════════════════════════════════════
 with tab4:
     try:
-        engine4 = create_engine(f"sqlite:///{DB_PATH}")
+        df = pd.read_sql("SELECT * FROM predictive_maintenance", create_engine(f"sqlite:///{DB_PATH}"))
+    except Exception:
+        st.warning("predictive_maintenance 테이블이 없습니다. `python pipeline/etl.py`를 실행하세요.")
+    else:
+        st.html(status_html(df))
 
-        df_fail_types = pd.read_sql("""
-            SELECT SUM(twf) as twf, SUM(hdf) as hdf, SUM(pwf) as pwf,
-                   SUM(osf) as osf, SUM(rnf) as rnf
-            FROM predictive_maintenance
-        """, engine4).iloc[0]
+        wear_col, torque_col = st.columns(2, gap="large")
+        with wear_col:
+            st.html('<div class="section">공구를 쓴 시간별 고장 비율</div>'
+                    + failure_rate_html(df, "tool_wear", [50, 100, 150, 200], "분"))
+        with torque_col:
+            st.html('<div class="section">토크별 고장 비율</div>'
+                    + failure_rate_html(df, "torque", [20, 30, 40, 50, 60], "Nm"))
 
-        fail_counts = {name: 0 for name in _HEATMAP_SHAPES}
-        for ft, components in _FAIL_TO_COMPONENT.items():
-            cnt = int(df_fail_types.get(ft, 0) or 0)
-            for comp in components:
-                fail_counts[comp] += cnt
-
-        col_heat, col_bar = st.columns([1, 1])
-        with col_heat:
-            st.plotly_chart(make_heatmap_figure(fail_counts), use_container_width=True)
-
-        with col_bar:
-            st.subheader("고장 유형 분포")
-            labels = ["TWF 공구마모", "HDF 방열불량", "PWF 출력부족",
-                      "OSF 과부하", "RNF 랜덤"]
-            values = [int(df_fail_types[c] or 0) for c in ["twf", "hdf", "pwf", "osf", "rnf"]]
-            fig_b4 = go.Figure(go.Bar(
-                x=labels, y=values,
-                marker_color=["#4e79a7", "#f28e2b", "#e15759", "#76b7b2", "#59a14f"],
-                text=values, textposition="outside",
-            ))
-            fig_b4.update_layout(height=320, margin=dict(t=20, b=20))
-            st.plotly_chart(fig_b4, use_container_width=True)
-
-        st.divider()
-
-        st.subheader("정상 vs 고장 설비 센서 평균 비교")
-        df_cmp = pd.read_sql("""
-            SELECT
-                CASE WHEN machine_failure=1 THEN '고장' ELSE '정상' END as 상태,
-                ROUND(AVG(air_temperature), 2)     as 공기온도_K,
-                ROUND(AVG(process_temperature), 2) as 공정온도_K,
-                ROUND(AVG(rotational_speed), 1)    as 회전속도_RPM,
-                ROUND(AVG(torque), 2)              as 토크_Nm,
-                ROUND(AVG(tool_wear), 1)           as 공구마모_분,
-                COUNT(*)                           as 건수
-            FROM predictive_maintenance
-            GROUP BY machine_failure
-        """, engine4)
-        st.dataframe(df_cmp.set_index("상태"), use_container_width=True)
-
-        st.divider()
-
-        st.subheader("최근 고장 사례 (10건)")
-        df_recent = pd.read_sql("""
-            SELECT type as 등급,
-                   ROUND(air_temperature, 1)     as 공기온도,
-                   ROUND(process_temperature, 1) as 공정온도,
-                   rotational_speed              as RPM,
-                   ROUND(torque, 1)              as 토크,
-                   tool_wear                     as 공구마모,
-                   CASE WHEN twf=1 THEN 'TWF'
-                        WHEN hdf=1 THEN 'HDF'
-                        WHEN pwf=1 THEN 'PWF'
-                        WHEN osf=1 THEN 'OSF'
-                        WHEN rnf=1 THEN 'RNF'
-                        ELSE '불명' END as 고장유형
-            FROM predictive_maintenance
-            WHERE machine_failure = 1
-            ORDER BY rowid DESC LIMIT 10
-        """, engine4)
-        st.dataframe(df_recent, use_container_width=True, hide_index=True)
-
-    except Exception as e:
-        st.error(f"DB 오류: {e}")
-        st.info("`python pipeline/etl.py`를 실행하여 DB를 초기화하세요.")
+        st.html('<div class="section">고장 사례</div>')
+        cases = df[df["machine_failure"] == 1].tail(10).iloc[::-1]
+        st.dataframe(pd.DataFrame({
+            "원인": [", ".join(name for c, (name, _) in _CAUSES.items() if row[c]) or "원인 없음"
+                    for _, row in cases.iterrows()],
+            "제품 등급": cases["type"].values,
+            "토크 (Nm)": cases["torque"].values,
+            "회전속도 (RPM)": cases["rotational_speed"].values,
+            "공구 마모 (분)": cases["tool_wear"].values,
+            "공기 온도 (K)": cases["air_temperature"].values,
+            "공정 온도 (K)": cases["process_temperature"].values,
+        }), width="stretch", hide_index=True)

@@ -82,3 +82,10 @@
 .stMainMenu { visibility: hidden; }
 .switching-theme [data-testid="stMainMenuPopover"] { opacity: 0; }
 @media (prefers-reduced-motion: reduce) { .theme-switch i, .theme-switch i::after { transition: none; } }
+
+/* 설비 현황: 막대는 회색, 가장 높은 것만 강조 */
+.causes, .rates { --risk: color-mix(in srgb, currentColor 50%, transparent); }
+.causes .strong, .rates .strong { --risk: var(--warning); }
+.options.causes .track, .options.rates .track { display: block; }
+.options.rates > div { grid-template-columns: 5.2rem minmax(0, 1fr) 7rem; padding: 0.55rem 0; font-size: 0.875rem; }
+@media (max-width: 640px) { .options.causes > div { grid-template-columns: minmax(0, 1fr) 6.5rem; } .options.causes .track { grid-column: 1 / -1; order: 1; } }

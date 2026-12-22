@@ -14,6 +14,5 @@ streamlit
 fastapi
 uvicorn
 httpx2
-plotly
 Pillow
 pytest
