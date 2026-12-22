@@ -58,6 +58,56 @@ def test_boundary_value_is_accepted(wear):
 
 
 def test_agent_tool_returns_same_probability():
-    from agents.failure_agent import predict_failure_tool
+    from agents.failure_tools import predict_failure_tool
     prob = client.post("/predict", json=NORMAL).json()["failure_probability"]
     assert f"{prob * 100:.1f}%" in predict_failure_tool.invoke(NORMAL)
+
+
+RISKY = NORMAL | {"rotational_speed": 1300, "torque": 70, "tool_wear": 220, "machine_type": "L"}
+
+
+def test_normal_input_has_no_suggestion():
+    assert client.post("/suggest", json=NORMAL).json() == []
+
+
+@pytest.mark.parametrize("sensor", [
+    RISKY,
+    NORMAL | {"rotational_speed": 1300, "torque": 68, "tool_wear": 220},
+    NORMAL | {"torque": 40, "tool_wear": 215},
+])
+def test_suggestion_matches_prediction(sensor):
+    """제안한 조건을 /predict에 그대로 넣으면 같은 확률이 나와야 한다."""
+    options = client.post("/suggest", json=sensor).json()
+    assert options[0]["failure_probability"] < 0.3
+    for o in options:
+        again = client.post("/predict", json=sensor | o["changes"]).json()
+        assert again["failure_probability"] == pytest.approx(o["failure_probability"])
+
+
+def test_torque_is_not_raised_when_power_is_enough():
+    options = client.post("/suggest", json=NORMAL | {"torque": 40, "tool_wear": 215}).json()
+    assert all(o["changes"].get("torque", 0) <= 40 for o in options)
+
+
+def test_suggest_rejects_invalid_value():
+    assert client.post("/suggest", json=NORMAL | {"machine_type": "X"}).status_code == 422
+
+
+@pytest.mark.parametrize("change, expected", [
+    ({}, []),
+    ({"tool_wear": 200}, []),
+    ({"tool_wear": 201}, ["TWF"]),
+    # 방열: 온도 차이가 작아도 회전이 빠르면 괜찮다
+    ({"air_temperature": 300.1, "rotational_speed": 1379}, ["HDF"]),
+    ({"air_temperature": 300.1, "rotational_speed": 1380}, []),
+    ({"air_temperature": 300.0, "rotational_speed": 1379}, []),  # 차이가 딱 8.6K
+    ({"torque": 20}, ["PWF"]),
+    # 과부하: 같은 200분 × 55.1Nm = 11,020이라도 등급마다 한도가 다르다
+    ({"tool_wear": 200, "torque": 55.1, "machine_type": "L"}, ["OSF"]),
+    ({"tool_wear": 200, "torque": 55.1, "machine_type": "M"}, []),
+    ({"tool_wear": 200, "torque": 55, "machine_type": "L"}, []),  # 딱 11,000
+])
+def test_failure_types_follow_the_rules(change, expected):
+    body = client.post("/predict", json=NORMAL | change).json()
+    assert body["failure_types"] == expected
+    assert len(body["causes"]) == len(expected)

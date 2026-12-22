@@ -1,53 +1,57 @@
-"""
-생산 설비 고장 예측 Agent
-
-LangChain 1.x에서 AgentExecutor/create_react_agent 제거됨.
-ChatOpenAI.bind_tools() + tool calling 루프로 대체 (더 안정적).
-
-도구 4개:
-  1. predict_failure_tool       — ML 모델로 고장 확률 예측
-  2. get_sensor_thresholds_tool — DB에서 정상/고장 설비 센서 통계 조회
-  3. get_failure_history_tool   — DB에서 실제 고장 사례 조회
-  4. get_failure_type_stats_tool— 고장 유형별 통계 조회
-"""
+"""설비 고장과 불량을 조회하는 도구"""
 
 from pathlib import Path
 
-from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
-from langchain_groq import ChatGroq
 from sqlalchemy import create_engine, text
 
+from machine_drawing import CAUSES, FAIL_PARTS, PARTS
 from models.predictor import TYPE_CODE_MAP, predict_failure
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 DB_PATH = ROOT_DIR / "data" / "predictive_maintenance.db"
 
 
+# 질문에 없는 값은 정상 기록 9,661건의 평균으로 채운다
+_NORMAL_AVERAGE = {
+    "air_temperature": ("공기 온도", 300.0, "K"),
+    "process_temperature": ("공정 온도", 310.0, "K"),
+    "rotational_speed": ("회전속도", 1540, "RPM"),
+    "torque": ("토크", 39.6, "Nm"),
+    "tool_wear": ("공구 마모", 107, "분"),
+}
+
+
 @tool
 def predict_failure_tool(
-    air_temperature: float,
-    process_temperature: float,
-    rotational_speed: float,
-    torque: float,
-    tool_wear: float,
+    air_temperature: float | None = None,
+    process_temperature: float | None = None,
+    rotational_speed: float | None = None,
+    torque: float | None = None,
+    tool_wear: float | None = None,
     machine_type: str = "M",
 ) -> str:
     """
     센서 값으로 설비 고장 확률을 예측합니다.
+    위험한지, 고장 날지, 계속 써도 되는지 물으면 값이 하나뿐이어도 이 도구를 씁니다.
+    사용자가 말한 값만 넣으세요. 말하지 않은 값은 비워 두면 정상 설비의 평균으로 계산합니다.
     파라미터:
       - air_temperature      : 공기 온도 (K),    예: 298.1
       - process_temperature  : 공정 온도 (K),    예: 308.6
       - rotational_speed     : 회전속도 (RPM),   예: 1551
       - torque               : 토크 (Nm),        예: 42.8
       - tool_wear            : 공구 마모 (분),    예: 100
-      - machine_type         : 설비 등급 'L'/'M'/'H' (기본값: 'M')
+      - machine_type         : 제품 등급 'L'/'M'/'H' (기본값: 'M')
     """
+    given = {
+        "air_temperature": air_temperature, "process_temperature": process_temperature,
+        "rotational_speed": rotational_speed, "torque": torque, "tool_wear": tool_wear,
+    }
+    sensor = {k: _NORMAL_AVERAGE[k][1] if v is None else v for k, v in given.items()}
     machine_type = machine_type.upper()
-    result = predict_failure(
-        air_temperature, process_temperature, rotational_speed, torque, tool_wear,
-        machine_type if machine_type in TYPE_CODE_MAP else "M",
-    )
+    if machine_type not in TYPE_CODE_MAP:
+        machine_type = "M"
+    result = predict_failure(**sensor, machine_type=machine_type)
 
     lines = [
         f"고장 확률  : {result['failure_probability'] * 100:.1f}%",
@@ -57,6 +61,10 @@ def predict_failure_tool(
     if result["causes"]:
         lines.append("위험 요인  :")
         lines.extend(f"  - {c}" for c in result["causes"])
+    assumed = [f"{name} {value:g}{unit}" for k, (name, value, unit) in _NORMAL_AVERAGE.items() if given[k] is None]
+    if assumed:
+        lines.append(f"대신 넣은 값 (정상 설비 평균): {', '.join(assumed)}")
+    lines.append(f"제품 등급  : {machine_type}")
 
     return "\n".join(lines)
 
@@ -124,11 +132,11 @@ def get_failure_history_tool(limit: int = 5) -> str:
         rows = conn.execute(query, {"limit": limit}).fetchall()
 
     type_map = {
-        0: "공구마모고장(TWF)",
-        1: "방열불량고장(HDF)",
-        2: "출력부족고장(PWF)",
-        3: "과부하고장(OSF)",
-        4: "랜덤고장(RNF)",
+        0: "공구 마모",
+        1: "방열 불량",
+        2: "출력 이상",
+        3: "과부하",
+        4: "우연한 고장",
     }
 
     lines = [f"고장 사례 {len(rows)}건:"]
@@ -146,7 +154,7 @@ def get_failure_history_tool(limit: int = 5) -> str:
 @tool
 def get_failure_type_stats_tool() -> str:
     """
-    전체 데이터에서 고장 유형별(공구마모/방열불량/출력부족/과부하/랜덤) 통계를 조회합니다.
+    전체 데이터에서 고장 유형별(공구 마모/방열 불량/출력 이상/과부하/우연한 고장) 통계를 조회합니다.
     """
     engine = create_engine(f"sqlite:///{DB_PATH}")
     query = """
@@ -158,17 +166,18 @@ def get_failure_type_stats_tool() -> str:
             SUM(rnf)             as rnf,
             SUM(machine_failure) as total_fail
         FROM predictive_maintenance
+        WHERE machine_failure = 1
     """
     with engine.connect() as conn:
         row = conn.execute(text(query)).fetchone()
 
     total = row[5] or 1
     labels = [
-        ("공구마모고장 (TWF)", row[0]),
-        ("방열불량고장 (HDF)", row[1]),
-        ("출력부족고장 (PWF)", row[2]),
-        ("과부하고장   (OSF)", row[3]),
-        ("랜덤고장     (RNF)", row[4]),
+        ("공구 마모", row[0]),
+        ("방열 불량", row[1]),
+        ("출력 이상", row[2]),
+        ("과부하", row[3]),
+        ("우연한 고장", row[4]),
     ]
     lines = [f"총 고장 {total}건 - 유형별 분포:"]
     for name, cnt in labels:
@@ -180,7 +189,7 @@ def get_failure_type_stats_tool() -> str:
 @tool
 def get_defect_history_tool(machine_id: str = "", limit: int = 10) -> str:
     """
-    MES에서 설비별 불량 이력을 조회합니다.
+    MES에서 최근 불량 이력을 한 건씩 조회합니다. 건수를 비교할 때는 쓰지 않습니다.
     machine_id: 설비 ID 필터 (빈 문자열이면 전체 조회)
     limit: 조회 건수 (기본값 10)
     """
@@ -221,7 +230,8 @@ def get_defect_history_tool(machine_id: str = "", limit: int = 10) -> str:
 
 @tool
 def get_defect_type_breakdown_tool() -> str:
-    """MES에서 불량 유형별 건수·비율·평균 불량률을 조회합니다."""
+    """MES 전체 기록에서 불량 유형별 건수·비율·평균 불량률과 설비별 건수를 조회합니다.
+    어느 설비에 어떤 불량이 많은지 물으면 이 도구를 씁니다."""
     engine = create_engine(f"sqlite:///{DB_PATH}")
     with engine.connect() as conn:
         rows = conn.execute(text("""
@@ -232,16 +242,36 @@ def get_defect_type_breakdown_tool() -> str:
             GROUP BY defect_type
             ORDER BY cnt DESC
         """)).fetchall()
+        by_machine = conn.execute(text("""
+            SELECT d.defect_type, p.machine_id, COUNT(*) AS cnt
+            FROM mes_defect d
+            JOIN mes_production p ON p.batch_id = d.batch_id
+            GROUP BY d.defect_type, p.machine_id
+            ORDER BY cnt DESC, p.machine_id
+        """)).fetchall()
 
     total = sum(r[1] for r in rows) or 1
     lines = ["불량 유형별 분포:"]
     for r in rows:
         pct = r[1] / total * 100
         lines.append(f"  {r[0]}: {r[1]}건 ({pct:.1f}%) — 평균 불량률 {r[2]}%")
+        machines = [f"{m} {cnt}건" for kind, m, cnt in by_machine if kind == r[0]]
+        lines.append(f"    설비별: {', '.join(machines)}")
     return "\n".join(lines)
 
 
-# ── Agent 루프 (OpenAI tool calling 방식) ──────────────────────────
+@tool
+def get_machine_parts_tool() -> str:
+    """이 CNC 밀링 머신의 부품 종류와 하는 일, 부품마다 관련된 고장 원인, 제품 등급의 뜻을 조회합니다.
+    기계 구조나 부품 설명을 물으면 이 도구를 씁니다. 재고로 사 두는 공구는 재고 도구를 씁니다."""
+    lines = [f"부품 {len(PARTS)}종:"]
+    for name, (_, _, role) in PARTS.items():
+        related = [f"{cause}({when})" for code, (cause, when) in CAUSES.items() if name in FAIL_PARTS[code.upper()]]
+        lines.append(f"  {name}: {role} | 관련 고장: {', '.join(related)}")
+    lines.append("제품 등급: 깎는 제품의 품질. L 낮음, M 보통, H 높음")
+    return "\n".join(lines)
+
+
 TOOLS = [
     predict_failure_tool,
     get_sensor_thresholds_tool,
@@ -249,51 +279,5 @@ TOOLS = [
     get_failure_type_stats_tool,
     get_defect_history_tool,
     get_defect_type_breakdown_tool,
+    get_machine_parts_tool,
 ]
-_TOOL_MAP = {t.name: t for t in TOOLS}
-
-_SYSTEM_PROMPT = (
-    "당신은 공장 설비 전문가 AI입니다. "
-    "주어진 도구를 적극적으로 활용해 설비 상태를 종합 분석하고 "
-    "고장 위험을 평가합니다. 반드시 한국어로 답변합니다. "
-    "분석 시 고장 확률, 위험 등급, 원인 추정, 권장 조치를 포함하세요."
-)
-
-
-def run_failure_agent(user_input: str) -> str:
-    """설비 고장 분석 에이전트를 실행합니다."""
-    llm = ChatGroq(model="llama-3.3-70b-versatile", temperature=0)
-    llm_with_tools = llm.bind_tools(TOOLS)
-
-    messages = [
-        SystemMessage(content=_SYSTEM_PROMPT),
-        HumanMessage(content=user_input),
-    ]
-
-    for _ in range(10):
-        response = llm_with_tools.invoke(messages)
-        messages.append(response)
-
-        if not response.tool_calls:
-            return response.content
-
-        for tc in response.tool_calls:
-            tool_name = tc["name"]
-            tool_args = tc["args"]
-            tool_result = _TOOL_MAP[tool_name].invoke(tool_args)
-            messages.append(
-                ToolMessage(content=str(tool_result), tool_call_id=tc["id"])
-            )
-
-    return messages[-1].content if messages else ""
-
-
-if __name__ == "__main__":
-    from dotenv import load_dotenv
-    load_dotenv(ROOT_DIR / ".env")
-
-    sample = (
-        "air_temperature=298.1, process_temperature=308.6, rotational_speed=1551, "
-        "torque=42.8, tool_wear=200, machine_type=M 설비의 고장 위험을 종합 분석해줘."
-    )
-    print(run_failure_agent(sample))

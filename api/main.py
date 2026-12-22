@@ -8,7 +8,7 @@ from typing import Literal
 from fastapi import FastAPI
 from pydantic import BaseModel, Field
 
-from models.predictor import predict_failure
+from models.predictor import predict_failure, suggest_changes
 
 app = FastAPI(title="CNC 설비 고장 예측 API")
 
@@ -20,16 +20,27 @@ class SensorInput(BaseModel):
     rotational_speed: float = Field(ge=1000, le=3000, description="회전속도 (RPM)", examples=[1551])
     torque: float = Field(ge=0, le=100, description="토크 (Nm)", examples=[42.8])
     tool_wear: float = Field(ge=0, le=300, description="공구 마모 (분)", examples=[100])
-    machine_type: Literal["L", "M", "H"] = Field(description="설비 등급", examples=["M"])
+    machine_type: Literal["L", "M", "H"] = Field(description="제품 등급 (L 낮음, M 보통, H 높음)", examples=["M"])
 
 
 class PredictionResult(BaseModel):
     failure_probability: float
     risk_level: str
     action: str
+    failure_types: list[Literal["TWF", "HDF", "PWF", "OSF"]]
     causes: list[str]
+
+
+class Suggestion(BaseModel):
+    changes: dict[str, float]
+    failure_probability: float
 
 
 @app.post("/predict")
 def predict(sensor: SensorInput) -> PredictionResult:
     return predict_failure(**sensor.model_dump())
+
+
+@app.post("/suggest")
+def suggest(sensor: SensorInput) -> list[Suggestion]:
+    return suggest_changes(**sensor.model_dump())

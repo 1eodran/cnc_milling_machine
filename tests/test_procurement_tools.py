@@ -1,4 +1,5 @@
 import sqlite3
+from datetime import date
 import pytest
 from pathlib import Path
 import sys
@@ -28,7 +29,7 @@ def erp_db(tmp_path):
 
 
 def test_get_inventory_status(monkeypatch, erp_db):
-    import agents.procurement_agent as m
+    import agents.procurement_tools as m
     monkeypatch.setattr(m, "DB_PATH", erp_db)
     result = m.get_inventory_status_tool.invoke({})
     assert "T001" in result
@@ -37,7 +38,7 @@ def test_get_inventory_status(monkeypatch, erp_db):
 
 
 def test_get_order_history(monkeypatch, erp_db):
-    import agents.procurement_agent as m
+    import agents.procurement_tools as m
     monkeypatch.setattr(m, "DB_PATH", erp_db)
     result = m.get_order_history_tool.invoke({"tool_id": "T001"})
     assert "T001" in result
@@ -45,7 +46,7 @@ def test_get_order_history(monkeypatch, erp_db):
 
 
 def test_predict_depletion(monkeypatch, erp_db):
-    import agents.procurement_agent as m
+    import agents.procurement_tools as m
     monkeypatch.setattr(m, "DB_PATH", erp_db)
     result = m.predict_tool_depletion_tool.invoke({})
     assert "소진" in result
@@ -53,8 +54,34 @@ def test_predict_depletion(monkeypatch, erp_db):
 
 
 def test_recommend_order(monkeypatch, erp_db):
-    import agents.procurement_agent as m
+    import agents.procurement_tools as m
     monkeypatch.setattr(m, "DB_PATH", erp_db)
     result = m.recommend_order_tool.invoke({})
     assert isinstance(result, str)
     assert len(result) > 0
+
+
+def test_order_plan_sorts_by_deadline_and_calculates_quantity(monkeypatch, erp_db):
+    import agents.procurement_tools as m
+    monkeypatch.setattr(m, "DB_PATH", erp_db)
+    drill, endmill = m.order_plan(date(2026, 1, 10))
+
+    # 드릴: 12 / 2.8 = 4일치, 납기 5일 → 하루 늦음
+    assert (drill["tool_id"], drill["days_left"]) == ("T002", 4)
+    assert (drill["order_deadline"], drill["urgency"]) == (date(2026, 1, 9), "긴급")
+    assert (drill["order_qty"], drill["order_cost"]) == (105, 840_000)
+
+    assert m.order_plan(date(2026, 1, 10), cover_days=14)[0]["order_qty"] == 60
+
+    # 엔드밀: 45 / 3.2 = 14일치, 납기 7일 → 7일 남음
+    assert (endmill["tool_id"], endmill["days_left"]) == ("T001", 14)
+    assert (endmill["order_deadline"], endmill["urgency"]) == (date(2026, 1, 17), "주의")
+
+
+def test_passed_deadline_is_marked():
+    from datetime import date
+    from agents.procurement_tools import _deadline_text
+    today = date(2026, 12, 22)
+    assert _deadline_text(date(2026, 12, 16), today) == "오늘 바로 주문 (주문 마감 6일 지남, 마감일은 12/16였음)"
+    assert _deadline_text(today, today) == "오늘까지 주문 (주문 마감 12/22)"
+    assert _deadline_text(date(2026, 12, 27), today) == "주문 마감 12/27"
