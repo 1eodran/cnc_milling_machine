@@ -41,7 +41,7 @@ def predict_failure_tool(
       - rotational_speed     : 회전속도 (RPM),   예: 1551
       - torque               : 토크 (Nm),        예: 42.8
       - tool_wear            : 공구 마모 (분),    예: 100
-      - machine_type         : 설비 등급 'L'/'M'/'H' (기본값: 'M')
+      - machine_type         : 제품 등급 'L'/'M'/'H' (기본값: 'M')
     """
     machine_type = machine_type.upper()
     result = predict_failure(

@@ -20,7 +20,7 @@ class SensorInput(BaseModel):
     rotational_speed: float = Field(ge=1000, le=3000, description="회전속도 (RPM)", examples=[1551])
     torque: float = Field(ge=0, le=100, description="토크 (Nm)", examples=[42.8])
     tool_wear: float = Field(ge=0, le=300, description="공구 마모 (분)", examples=[100])
-    machine_type: Literal["L", "M", "H"] = Field(description="설비 등급", examples=["M"])
+    machine_type: Literal["L", "M", "H"] = Field(description="제품 등급 (L 낮음, M 보통, H 높음)", examples=["M"])
 
 
 class PredictionResult(BaseModel):

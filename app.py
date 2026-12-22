@@ -306,7 +306,7 @@ def order_table_html(plan: list) -> str:
   <div class="to"><span class="num">{p["order_deadline"]:%m/%d}</span><small>{when}</small></div>
   <div class="to"><span class="num">{p["order_qty"]:,}개</span><small>{p["order_cost"]:,}원</small></div>
 </div>'''
-    return ('<div class="options orders"><div class="head"><div>공구</div><div>남은 재고</div>'
+    return ('<div class="options orders"><div class="head"><div>공구</div><div>남은 재고 (세로선은 납기)</div>'
             f'<div class="to">주문 마감</div><div class="to">권장 수량</div></div>{rows}</div>')
 
 
@@ -343,7 +343,8 @@ def prediction_tab() -> None:
         st.slider("공구 마모 (분) :gray[공구, 스핀들]", 0, 300, key="tool_wear")
         st.slider("공기 온도 (K) :gray[냉각계통]", 290.0, 315.0, step=0.1, format="%.1f", key="air_temperature")
         st.slider("공정 온도 (K) :gray[냉각계통]", 300.0, 325.0, step=0.1, format="%.1f", key="process_temperature")
-        st.segmented_control("설비 등급", ["L", "M", "H"], key="machine_type", required=True)
+        st.segmented_control("제품 등급", ["L", "M", "H"], key="machine_type", required=True,
+                             help="깎는 제품의 품질 등급입니다. L 낮음, M 보통, H 높음")
 
     sensor = {k: st.session_state[k] for k in _SENSOR_KEYS}
     prediction = _call_api("/predict", sensor)
@@ -382,108 +383,101 @@ with tab2:
     else:
         st.html(order_summary_html(plan))
         st.html('<div class="section">공구별 주문 계획</div>' + order_table_html(plan)
-                + '<p class="note">막대는 남은 재고, 세로선은 납기입니다. 막대가 세로선보다 짧으면 이미 늦은 것입니다.<br>'
-                  '권장 수량 = 30일 사용량 + 안전재고(납기 × 하루 사용량 × 1.5). '
-                  '합성 재고 데이터의 마지막 값을 오늘 재고로 보고 계산했습니다.</p>')
+                + '<p class="note">권장 수량은 30일 사용량에 안전재고를 더한 값입니다.</p>')
 
 # ════════════════════════════════════════════════════════
 # Tab 3: AI 질의응답 (영구 채팅 이력)
 # ════════════════════════════════════════════════════════
-with tab3:
-    st.subheader("AI 질의응답")
-    st.caption("고장·불량 관련 질문 → 설비고장 Agent | 재고·주문 관련 → 구매수요 예측 Agent")
+_AGENT_NAMES = {"failure": "고장 분석", "procurement": "구매 분석"}
+_EXAMPLE_QUESTIONS = [
+    "공구 마모가 210분이면 위험한가요?",
+    "최근 고장 사례 보여줘",
+    "이번 주에 주문해야 할 공구 알려줘",
+    "드릴 8mm 재고 얼마나 남았어?",
+]
 
-    save_history = st.toggle("💾 대화 내용 저장", value=True,
-                              help="켜면 대화 내용이 DB에 저장됩니다. 새로고침하면 항상 새 채팅으로 시작합니다.")
 
-    if "chat_messages" not in st.session_state:
-        st.session_state.chat_messages = []
+def _show_message(role: str, content: str, agent: str) -> None:
+    with st.chat_message(role, avatar=":material/person:" if role == "user" else ":material/smart_toy:"):
+        if role == "assistant":
+            st.caption(_AGENT_NAMES.get(agent, agent))
+        st.markdown(content)
 
-    for msg in st.session_state.chat_messages:
-        with st.chat_message(msg["role"]):
-            if msg["role"] == "assistant" and msg.get("agent"):
-                st.caption(f"Agent: {msg['agent']}")
-            st.markdown(msg["content"])
 
+@st.fragment  # 답을 기다리는 동안 다른 탭은 그대로 둔다
+def ai_tab() -> None:
+    messages = st.session_state.setdefault("chat_messages", [])
+    st.session_state.setdefault("save_history", True)
     has_key = bool(os.getenv("GROQ_API_KEY"))
+
     if not has_key:
         st.info("AI 답변에는 Groq API 키가 필요합니다. `.env` 파일에 `GROQ_API_KEY`를 넣고 "
                 "새로고침하세요. 다른 탭은 키 없이도 쓸 수 있습니다.")
 
-    if user_input := st.chat_input("질문을 입력하세요 (예: 공구 마모가 210분이면 위험한가요?)",
-                                   disabled=not has_key):
-        st.session_state.chat_messages.append(
-            {"role": "user", "content": user_input, "agent": ""}
-        )
-        if save_history:
-            _save_chat_message("user", user_input, "unknown")
-        with st.chat_message("user"):
-            st.markdown(user_input)
+    chat = st.container()
+    st.html('<div class="section">이렇게 물어보세요</div>')
+    question = None
+    with st.container(horizontal=True):
+        for example in _EXAMPLE_QUESTIONS:
+            if st.button(example, disabled=not has_key):
+                question = example
+    question = st.chat_input("질문을 입력하세요", disabled=not has_key) or question
 
-        agent_name, agent_fn = _route_agent(user_input)
-        with st.chat_message("assistant"):
-            st.caption(f"Agent: {agent_name}")
-            with st.spinner("분석 중..."):
-                try:
-                    answer = agent_fn(user_input)
-                except GroqError as e:
-                    st.error(f"Groq에서 답을 받지 못했습니다. 키와 사용 한도를 확인하세요. ({type(e).__name__})")
-                    st.stop()
-            st.markdown(answer)
+    with chat:
+        for msg in messages:
+            _show_message(msg["role"], msg["content"], msg.get("agent", ""))
+        if question:
+            _show_message("user", question, "")
+            messages.append({"role": "user", "content": question, "agent": ""})
+            agent_name, agent_fn = _route_agent(question)
+            try:
+                with st.spinner("데이터를 조회하고 있습니다"):
+                    answer = agent_fn(question)
+            except GroqError as e:
+                st.error(f"Groq에서 답을 받지 못했습니다. 키와 사용 한도를 확인하세요. ({type(e).__name__})")
+            else:
+                _show_message("assistant", answer, agent_name)
+                messages.append({"role": "assistant", "content": answer, "agent": agent_name})
+                if st.session_state.save_history:
+                    _save_chat_message("user", question, "unknown")
+                    _save_chat_message("assistant", answer, agent_name)
 
-        st.session_state.chat_messages.append(
-            {"role": "assistant", "content": answer, "agent": agent_name}
-        )
-        if save_history:
-            _save_chat_message("assistant", answer, agent_name)
-
-    st.divider()
+    st.html('<div class="section">저장된 대화</div>')
+    st.toggle("대화 내용 저장", key="save_history",
+              help="켜면 대화 내용이 DB에 저장됩니다. 새로고침하면 항상 새 채팅으로 시작합니다.")
     saved = _load_saved_history()
-    with st.expander(f"📜 저장된 대화 보기 ({len(saved)}건)", expanded=False):
+    with st.expander(f"저장된 대화 보기 ({len(saved)}건)"):
         if not saved:
-            st.info("저장된 대화가 없습니다.")
-        else:
-            _, del_all_col = st.columns([3, 1])
-            with del_all_col:
-                if st.button("🗑 전체 삭제", key="del_all",
-                             use_container_width=True):
-                    _delete_all_history()
-                    st.rerun()
+            st.html('<p class="note">저장된 대화가 없습니다.</p>')
+            return
+        by_date = {}
+        for m in saved:
+            by_date.setdefault((m["created_at"] or "")[:10] or "날짜 미상", []).append(m)
 
-            from collections import OrderedDict
-            by_date = OrderedDict()
-            for m in saved:
-                day = (m["created_at"] or "")[:10] or "날짜 미상"
-                by_date.setdefault(day, []).append(m)
+        for day, msgs in reversed(by_date.items()):
+            with st.container(horizontal=True, vertical_alignment="center"):
+                st.markdown(f"**{day}** ({len(msgs)}건)")
+                if st.button("이어서 대화", key=f"resume_{day}",
+                             help="이 날짜의 대화를 채팅창으로 불러와 이어서 대화합니다."):
+                    st.session_state.chat_messages = [
+                        {"role": m["role"], "content": m["content"], "agent": m.get("agent", "")}
+                        for m in msgs
+                    ]
+                    st.rerun(scope="fragment")
+                if st.button("삭제", key=f"del_{day}"):
+                    _delete_history_by_date(day)
+                    st.rerun(scope="fragment")
+            for m in msgs:
+                who = "사용자" if m["role"] == "user" else _AGENT_NAMES.get(m["agent"], "AI")
+                st.markdown(f"**{who}** `{(m['created_at'] or '')[11:16]}` {m['content']}")
+            st.divider()
+        if st.button("전체 삭제", key="del_all"):
+            _delete_all_history()
+            st.rerun(scope="fragment")
 
-            for day, msgs in reversed(list(by_date.items())):
-                hcol, resume_col, del_col = st.columns([3, 1, 1])
-                with hcol:
-                    st.markdown(f"**🗓 {day}** ({len(msgs)}건)")
-                with resume_col:
-                    if st.button("▶️ 이어서", key=f"resume_{day}",
-                                 use_container_width=True,
-                                 help="이 날짜의 대화를 채팅창으로 불러와 이어서 대화합니다."):
-                        st.session_state.chat_messages = [
-                            {"role": m["role"], "content": m["content"],
-                             "agent": m.get("agent", "")}
-                            for m in msgs
-                        ]
-                        st.rerun()
-                with del_col:
-                    if st.button("🗑 삭제", key=f"del_{day}",
-                                 use_container_width=True):
-                        _delete_history_by_date(day)
-                        st.rerun()
 
-                for m in msgs:
-                    ts = (m["created_at"] or "")[11:16]
-                    if m["role"] == "user":
-                        st.markdown(f"- 🧑 **사용자** `{ts}` — {m['content']}")
-                    else:
-                        agent = m.get("agent") or "agent"
-                        st.markdown(f"- 🤖 **{agent}** `{ts}` — {m['content']}")
-                st.divider()
+with tab3:
+    ai_tab()
 
 # ════════════════════════════════════════════════════════
 # Tab 4: 설비 현황
