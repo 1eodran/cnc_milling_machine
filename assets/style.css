@@ -51,3 +51,16 @@
 .options .to small { display: block; color: var(--sub); }
 @media (max-width: 640px) { .options > div { grid-template-columns: minmax(0, 1fr) 6.5rem; } .options .track { display: none; } }
 @media (prefers-reduced-motion: reduce) { .stButton button:active { transform: none; } }
+
+/* 제목 줄과 다크 모드 스위치 */
+.stAppHeader { background: none; pointer-events: none; }
+.app-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
+.theme-switch { flex: none; padding: 0.4rem 0; border: 0; background: none; cursor: pointer; }
+.theme-switch i { display: block; position: relative; width: 3.75rem; height: 2rem; border-radius: 1rem; background: #dbe6f3; transition: background 0.2s; }
+.theme-switch i::after { content: "☀️"; position: absolute; top: 3px; left: 3px; display: grid; place-items: center; width: 1.625rem; height: 1.625rem; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px #0004; font-size: 0.95rem; font-style: normal; line-height: 1; transition: transform 0.2s; }
+.theme-switch[aria-checked="true"] i { background: #34445c; }
+.theme-switch[aria-checked="true"] i::after { content: "🌙"; background: #14181d; transform: translateX(1.75rem); }
+.theme-switch:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 6px; }
+.stMainMenu { visibility: hidden; }
+.switching-theme [data-testid="stMainMenuPopover"] { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .theme-switch i, .theme-switch i::after { transition: none; } }

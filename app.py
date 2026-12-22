@@ -12,12 +12,13 @@ from pathlib import Path
 import pandas as pd
 import plotly.graph_objects as go
 import requests
+from groq import GroqError
 import streamlit as st
 from dotenv import load_dotenv
 from sqlalchemy import create_engine
 
 ROOT_DIR = Path(__file__).resolve().parent
-load_dotenv(ROOT_DIR / ".env")
+load_dotenv(ROOT_DIR / ".env", override=True)  # 켜 둔 채 키를 바꿔도 다음 질문부터 쓴다
 sys.path.insert(0, str(ROOT_DIR))
 
 from agents.failure_agent import run_failure_agent
@@ -242,8 +243,7 @@ def _route_agent(query: str):
 
 # ── 탭 구성 ─────────────────────────────────────────────────────────
 st.html(ROOT_DIR / "assets" / "style.css")
-st.html('''<div class="app-title">CNC 설비 고장 예측</div>
-<div class="app-sub">공개 센서 데이터와 합성 재고 데이터로 만든 예시입니다.</div>''')
+st.html((ROOT_DIR / "assets" / "header.html").read_text(encoding="utf-8"), unsafe_allow_javascript=True)
 
 tab1, tab2, tab3, tab4 = st.tabs(
     ["고장 예측", "공구 주문", "AI 질의응답", "설비 현황"]
@@ -280,11 +280,11 @@ def prediction_tab() -> None:
         st.html('<div class="section">설비 상태</div>'
                 '<p class="note">실제 센서 대신 값을 직접 넣습니다. '
                 '값을 바꾸며 언제 위험해지는지 확인해 보세요.</p>')
-        st.slider("토크 (Nm)", 0.0, 100.0, step=0.1, format="%.1f", key="torque")
-        st.slider("회전속도 (RPM)", 1000, 3000, step=1, key="rotational_speed")
-        st.slider("공구 마모 (분)", 0, 300, key="tool_wear")
-        st.slider("공기 온도 (K)", 290.0, 315.0, step=0.1, format="%.1f", key="air_temperature")
-        st.slider("공정 온도 (K)", 300.0, 325.0, step=0.1, format="%.1f", key="process_temperature")
+        st.slider("토크 (Nm) :gray[모터, 스핀들, 테이블]", 0.0, 100.0, step=0.1, format="%.1f", key="torque")
+        st.slider("회전속도 (RPM) :gray[모터, 스핀들, 테이블]", 1000, 3000, step=1, key="rotational_speed")
+        st.slider("공구 마모 (분) :gray[공구, 스핀들]", 0, 300, key="tool_wear")
+        st.slider("공기 온도 (K) :gray[냉각계통]", 290.0, 315.0, step=0.1, format="%.1f", key="air_temperature")
+        st.slider("공정 온도 (K) :gray[냉각계통]", 300.0, 325.0, step=0.1, format="%.1f", key="process_temperature")
         st.segmented_control("설비 등급", ["L", "M", "H"], key="machine_type", required=True)
 
     sensor = {k: st.session_state[k] for k in _SENSOR_KEYS}
@@ -407,7 +407,13 @@ with tab3:
                 st.caption(f"Agent: {msg['agent']}")
             st.markdown(msg["content"])
 
-    if user_input := st.chat_input("질문을 입력하세요 (예: 공구 마모가 210분이면 위험한가요?)"):
+    has_key = bool(os.getenv("GROQ_API_KEY"))
+    if not has_key:
+        st.info("AI 답변에는 Groq API 키가 필요합니다. `.env` 파일에 `GROQ_API_KEY`를 넣고 "
+                "새로고침하세요. 다른 탭은 키 없이도 쓸 수 있습니다.")
+
+    if user_input := st.chat_input("질문을 입력하세요 (예: 공구 마모가 210분이면 위험한가요?)",
+                                   disabled=not has_key):
         st.session_state.chat_messages.append(
             {"role": "user", "content": user_input, "agent": ""}
         )
@@ -420,7 +426,11 @@ with tab3:
         with st.chat_message("assistant"):
             st.caption(f"Agent: {agent_name}")
             with st.spinner("분석 중..."):
-                answer = agent_fn(user_input)
+                try:
+                    answer = agent_fn(user_input)
+                except GroqError as e:
+                    st.error(f"Groq에서 답을 받지 못했습니다. 키와 사용 한도를 확인하세요. ({type(e).__name__})")
+                    st.stop()
             st.markdown(answer)
 
         st.session_state.chat_messages.append(

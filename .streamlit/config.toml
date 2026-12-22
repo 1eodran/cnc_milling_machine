@@ -1,5 +1,5 @@
 [client]
-toolbarMode = "minimal"
+toolbarMode = "viewer"  # 메뉴의 테마 전환을 화면 스위치가 사용한다
 
 [theme]
 font = "Pretendard, -apple-system, 'Segoe UI', 'Malgun Gothic', sans-serif"
