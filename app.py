@@ -6,6 +6,7 @@ CNC 밀링 머신 - 설비 고장 예측 & 구매수요 예측 AI Agent 대시�
 import os
 import sqlite3
 import sys
+from html import escape
 from pathlib import Path
 
 import pandas as pd
@@ -25,41 +26,32 @@ from agents.router import choose_agent
 
 # ── 페이지 설정 ──────────────────────────────────────────────────────
 st.set_page_config(
-    page_title="CNC 밀링 머신 - AI Agent",
-    page_icon="🏭",
+    page_title="CNC 설비 고장 예측",
     layout="wide",
     initial_sidebar_state="collapsed",
 )
 
 DB_PATH = ROOT_DIR / "data" / "predictive_maintenance.db"
-API_URL = os.getenv("API_URL", "http://localhost:8000")
+# localhost로 두면 Windows에서 IPv6 연결을 먼저 시도해 요청마다 약 2초씩 늦어진다
+API_URL = os.getenv("API_URL", "http://127.0.0.1:8000")
 
 
 # ── 공통 헬퍼 ───────────────────────────────────────────────────────
-def _request_prediction(sensor: dict) -> dict | None:
-    """고장 예측 API를 호출합니다. 실패하면 화면에 알리고 None을 반환합니다."""
+def _call_api(path: str, sensor: dict):
+    """고장 예측 API를 호출합니다. 실패하면 None을 반환합니다."""
     try:
-        res = requests.post(f"{API_URL}/predict", json=sensor, timeout=10)
+        res = requests.post(f"{API_URL}{path}", json=sensor, timeout=10)
         res.raise_for_status()
         return res.json()
     except requests.RequestException:
-        st.error("고장 예측 API에 연결할 수 없습니다. "
-                 "`uvicorn api.main:app --port 8000`을 실행했는지 확인하세요.")
         return None
 
 
-def _risk_color(prob: float) -> str:
-    if prob >= 0.8: return "#d62728"
-    if prob >= 0.6: return "#ff7f0e"
-    if prob >= 0.3: return "#ffd700"
-    return "#2ca02c"
-
-
-def _risk_label(prob: float) -> str:
-    if prob >= 0.8: return "🔴 위험 (CRITICAL)"
-    if prob >= 0.6: return "🟠 경고 (HIGH)"
-    if prob >= 0.3: return "🟡 주의 (MEDIUM)"
-    return "🟢 정상 (LOW)"
+def _risk_class(prob: float) -> str:
+    if prob >= 0.8: return "critical"
+    if prob >= 0.6: return "warning"
+    if prob >= 0.3: return "caution"
+    return "normal"
 
 
 def _get_risk_types(tool_wear: float, air_temp: float, proc_temp: float,
@@ -77,20 +69,7 @@ def _get_risk_types(tool_wear: float, air_temp: float, proc_temp: float,
     return types
 
 
-# ── CNC 다이어그램 (Plotly 벡터) ────────────────────────────────────
-_COMPONENT_DEFS = {
-    "스핀들":   {"x0": 0.38, "y0": 0.52, "x1": 0.62, "y1": 0.82,
-                 "lx": 0.50, "ly": 0.67, "fail": ["TWF", "OSF"]},
-    "공구":     {"x0": 0.43, "y0": 0.36, "x1": 0.57, "y1": 0.52,
-                 "lx": 0.50, "ly": 0.44, "fail": ["TWF"]},
-    "냉각계통": {"x0": 0.68, "y0": 0.52, "x1": 0.92, "y1": 0.78,
-                 "lx": 0.80, "ly": 0.65, "fail": ["HDF"]},
-    "모터":     {"x0": 0.08, "y0": 0.52, "x1": 0.32, "y1": 0.78,
-                 "lx": 0.20, "ly": 0.65, "fail": ["PWF"]},
-    "테이블":   {"x0": 0.18, "y0": 0.12, "x1": 0.82, "y1": 0.36,
-                 "lx": 0.50, "ly": 0.24, "fail": ["OSF"]},
-}
-
+# ── 고장 예측 결과 화면 ─────────────────────────────────────────────
 _FAIL_MAP = {
     "TWF": ["스핀들", "공구"],
     "HDF": ["냉각계통"],
@@ -98,60 +77,72 @@ _FAIL_MAP = {
     "OSF": ["스핀들", "테이블"],
 }
 
-
-def make_cnc_figure(risk_types: list, prob: float) -> go.Figure:
-    risk_components = {c for ft in risk_types for c in _FAIL_MAP.get(ft, [])}
-    fig = go.Figure()
-    fig.add_shape(type="rect", x0=0.03, y0=0.03, x1=0.97, y1=0.97,
-                  fillcolor="#ecf0f1", line=dict(color="#7f8c8d", width=2))
-    fig.add_annotation(x=0.50, y=0.94, text="<b>CNC 밀링 머신</b>",
-                       showarrow=False, font=dict(size=13, color="#2c3e50"))
-
-    for name, d in _COMPONENT_DEFS.items():
-        at_risk = name in risk_components
-        fill    = _risk_color(prob) if at_risk else "#bdc3c7"
-        border  = "#c0392b" if at_risk else "#7f8c8d"
-        lcolor  = "white" if at_risk else "#2c3e50"
-
-        fig.add_shape(type="rect", x0=d["x0"], y0=d["y0"], x1=d["x1"], y1=d["y1"],
-                      fillcolor=fill, line=dict(color=border, width=1.5))
-        fig.add_annotation(x=d["lx"], y=d["ly"], text=f"<b>{name}</b>",
-                           showarrow=False, font=dict(size=11, color=lcolor))
-        if at_risk:
-            fig.add_annotation(x=d["lx"], y=d["ly"] - 0.07, text="⚠ 위험",
-                               showarrow=False, font=dict(size=9, color="white"))
-
-    fig.update_layout(
-        xaxis=dict(range=[0, 1], showticklabels=False, showgrid=False, zeroline=False, fixedrange=True),
-        yaxis=dict(range=[0, 1], showticklabels=False, showgrid=False, zeroline=False, fixedrange=True),
-        height=400, margin=dict(t=10, b=10, l=10, r=10),
-        plot_bgcolor="#f8f9fa", paper_bgcolor="rgba(0,0,0,0)", showlegend=False,
-    )
-    return fig
+# 부품 위치 (왼쪽, 위, 너비, 높이: 그림 크기에 대한 %)
+_MACHINE_PARTS = {
+    "모터": (0, 11, 29, 33),
+    "스핀들": (33, 0, 34, 44),
+    "냉각계통": (71, 11, 29, 33),
+    "공구": (40, 47, 20, 20),
+    "테이블": (12, 70, 76, 30),
+}
 
 
-def make_gauge(prob: float) -> go.Figure:
-    color = _risk_color(prob)
-    fig = go.Figure(go.Indicator(
-        mode="gauge+number",
-        value=round(prob * 100, 1),
-        number={"suffix": "%", "font": {"size": 38}},
-        gauge={
-            "axis": {"range": [0, 100]},
-            "bar": {"color": color, "thickness": 0.3},
-            "steps": [
-                {"range": [0, 30],  "color": "#e8f5e9"},
-                {"range": [30, 60], "color": "#fff9c4"},
-                {"range": [60, 80], "color": "#ffe0b2"},
-                {"range": [80, 100],"color": "#ffcdd2"},
-            ],
-            "threshold": {"line": {"color": "red", "width": 3},
-                          "thickness": 0.75, "value": 80},
-        },
-        title={"text": "고장 확률", "font": {"size": 16}},
-    ))
-    fig.update_layout(height=260, margin=dict(t=40, b=0, l=20, r=20))
-    return fig
+def machine_html(risk_types: list) -> str:
+    risky = {part for ft in risk_types for part in _FAIL_MAP[ft]}
+    return '<div class="machine">' + "".join(
+        f'<div class="{"on" if name in risky else ""}" '
+        f'style="left:{x}%;top:{y}%;width:{w}%;height:{h}%">{name}</div>'
+        for name, (x, y, w, h) in _MACHINE_PARTS.items()
+    ) + "</div>"
+
+
+def result_html(prediction: dict, risk_types: list) -> str:
+    prob = prediction["failure_probability"]
+    causes = "".join(f"<li>{escape(c)}</li>" for c in prediction["causes"])
+    ticks = "".join(f'<span style="left:{p}%">{t}</span>'
+                    for p, t in [(30, "주의 30"), (60, "경고 60"), (80, "위험 80")])
+    return f'''
+<div class="result {_risk_class(prob)}">
+  <div class="top">
+    <div class="words">
+      <div class="level"><i></i>{escape(prediction["risk_level"])}</div>
+      <div class="action">{escape(prediction["action"])}</div>
+      {f"<ul>{causes}</ul>" if causes else '<div class="note">기준을 벗어난 값이 없습니다.</div>'}
+    </div>
+    {machine_html(risk_types)}
+  </div>
+  <div class="meter">
+    <div class="head"><span>고장 확률</span><span class="num">{prob * 100:.1f}%</span></div>
+    <div class="track"><b style="width:{prob * 100:.1f}%"></b></div>
+    <div class="ticks">{ticks}</div>
+  </div>
+</div>'''
+
+
+_RISK_NAMES = {"critical": "위험", "warning": "경고", "caution": "주의", "normal": "정상"}
+
+
+def _describe_change(changes: dict, sensor: dict) -> tuple[str, str]:
+    names, details = [], []
+    if "tool_wear" in changes:
+        names.append("공구 교체")
+        details.append(f"마모 {sensor['tool_wear']:g} → 0분")
+    for key, name, unit in [("torque", "토크", "Nm"), ("rotational_speed", "회전속도", "RPM")]:
+        if key in changes:
+            names.append(f"{name} {'낮추기' if changes[key] < sensor[key] else '높이기'}")
+            details.append(f"{name} {sensor[key]:g} → {changes[key]:g} {unit}")
+    return " + ".join(names), ", ".join(details)
+
+
+def suggestions_html(options: list, sensor: dict) -> str:
+    rows = ""
+    for o in options:
+        prob = o["failure_probability"]
+        what, detail = _describe_change(o["changes"], sensor)
+        rows += (f'<div class="{_risk_class(prob)}"><div class="what">{what}<small>{detail}</small></div>'
+                 f'<div class="track"><b style="width:{prob * 100:.1f}%"></b></div>'
+                 f'<div class="to"><span class="num">{prob * 100:.1f}%</span><small>{_RISK_NAMES[_risk_class(prob)]} 등급</small></div></div>')
+    return f'<div class="options">{rows}</div>'
 
 
 # ── 설비 현황 히트맵 ─────────────────────────────────────────────────
@@ -265,94 +256,81 @@ def _route_agent(query: str):
 
 
 # ── 탭 구성 ─────────────────────────────────────────────────────────
-st.title("🏭 CNC 밀링 머신 - AI Agent")
+st.html(ROOT_DIR / "assets" / "style.css")
+st.html('''<div class="app-title">CNC 설비 고장 예측</div>
+<div class="app-sub">공개 센서 데이터와 합성 재고 데이터로 만든 예시입니다.</div>''')
 
 tab1, tab2, tab3, tab4 = st.tabs(
-    ["⚡ 설비고장 예측", "🛒 구매수요 예측", "💬 AI 질의응답", "📊 설비 현황"]
+    ["고장 예측", "공구 주문", "AI 질의응답", "설비 현황"]
 )
 
 # ════════════════════════════════════════════════════════
-# Tab 1: 생산불량 예측 (인라인 입력 + CNC 다이어그램)
+# Tab 1: 고장 예측 (값을 바꾸면 바로 다시 계산)
 # ════════════════════════════════════════════════════════
-with tab1:
-    c1, c2, c3, c4, c5, c6, c7 = st.columns([1.2, 1.2, 1.2, 1.2, 1.2, 1, 1])
-    with c1:
-        air_temp = st.number_input("공기 온도 (K)", value=298.1,
-                                   min_value=290.0, max_value=315.0, step=0.1, format="%.1f")
-    with c2:
-        proc_temp = st.number_input("공정 온도 (K)", value=308.6,
-                                    min_value=300.0, max_value=325.0, step=0.1, format="%.1f")
-    with c3:
-        rpm = st.number_input("회전속도 (RPM)", value=1551,
-                              min_value=1000, max_value=3000, step=10)
-    with c4:
-        torque = st.number_input("토크 (Nm)", value=42.8,
-                                 min_value=0.0, max_value=100.0, step=0.1, format="%.1f")
-    with c5:
-        tool_wear = st.number_input("공구 마모 (분)", value=0,
-                                    min_value=0, max_value=300, step=5)
-    with c6:
-        machine_type = st.selectbox("설비 등급", ["L", "M", "H"], index=1)
-    with c7:
-        st.write("")
-        analyze_btn = st.button("🔍 분석 실행", type="primary", use_container_width=True)
+_EXAMPLES = {
+    "정상": (298.1, 308.6, 1551, 42.8, 0, "M"),
+    "주의": (298.1, 308.6, 1550, 40.0, 215, "M"),
+    "위험": (298.1, 308.6, 1300, 70.0, 220, "L"),
+}
+_SENSOR_KEYS = ["air_temperature", "process_temperature", "rotational_speed",
+                "torque", "tool_wear", "machine_type"]
 
-    st.divider()
 
-    prediction = None
-    if analyze_btn:
-        prediction = _request_prediction({
-            "air_temperature":     air_temp,
-            "process_temperature": proc_temp,
-            "rotational_speed":    rpm,
-            "torque":              torque,
-            "tool_wear":           tool_wear,
-            "machine_type":        machine_type,
-        })
+def _load_example(name: str) -> None:
+    st.session_state.update(zip(_SENSOR_KEYS, _EXAMPLES[name]))
 
-    if prediction:
-        prob       = prediction["failure_probability"]
-        risk_types = _get_risk_types(tool_wear, air_temp, proc_temp, torque, rpm)
 
-        col_diagram, col_result = st.columns([2, 1])
-        with col_diagram:
-            st.plotly_chart(make_cnc_figure(risk_types, prob), use_container_width=True,
-                             config={"displayModeBar": False, "scrollZoom": False})
-        with col_result:
-            st.plotly_chart(make_gauge(prob), use_container_width=True)
-            label = _risk_label(prob)
-            color = _risk_color(prob)
-            st.markdown(
-                f"<h3 style='text-align:center; color:{color};'>{label}</h3>",
-                unsafe_allow_html=True,
-            )
+@st.fragment  # 값을 바꿀 때 다른 탭은 다시 그리지 않는다
+def prediction_tab() -> None:
+    if "torque" not in st.session_state:
+        _load_example("위험")
 
-        # 분석 결과 — 전체 폭으로 한눈에
-        st.divider()
-        st.subheader("분석 결과")
-        m1, m2 = st.columns(2)
-        m1.metric("고장 확률", f"{prob * 100:.1f}%")
-        m2.metric("위험 등급", prediction["risk_level"])
-        st.info(f"**권장 조치** — {prediction['action']}")
-        if prediction["causes"]:
-            st.warning("**위험 요인**\n\n" + "\n".join(f"- {c}" for c in prediction["causes"]))
+    input_col, result_col = st.columns([1, 2.1], gap="large")
+    with input_col:
+        st.html('<div class="section" style="margin-top:0">예시 불러오기</div>')
+        with st.container(horizontal=True):
+            for name in _EXAMPLES:
+                st.button(name, on_click=_load_example, args=(name,), width="stretch")
+
+        st.html('<div class="section">설비 상태</div>')
+        st.slider("토크 (Nm)", 0.0, 100.0, step=0.1, format="%.1f", key="torque")
+        st.slider("회전속도 (RPM)", 1000, 3000, step=1, key="rotational_speed")
+        st.slider("공구 마모 (분)", 0, 300, key="tool_wear")
+        st.slider("공기 온도 (K)", 290.0, 315.0, step=0.1, format="%.1f", key="air_temperature")
+        st.slider("공정 온도 (K)", 300.0, 325.0, step=0.1, format="%.1f", key="process_temperature")
+        st.segmented_control("설비 등급", ["L", "M", "H"], key="machine_type", required=True)
+
+    sensor = {k: st.session_state[k] for k in _SENSOR_KEYS}
+    prediction = _call_api("/predict", sensor)
+    with result_col:
+        if prediction is None:
+            st.error("고장 예측 API에 연결할 수 없습니다. "
+                     "`uvicorn api.main:app --port 8000`을 실행했는지 확인하세요.")
         else:
-            st.success("특이 위험 요인 없음 — 정상 범위")
-    else:
-        col_diagram, col_result = st.columns([2, 1])
-        with col_diagram:
-            st.plotly_chart(make_cnc_figure([], 0.0), use_container_width=True,
-                             config={"displayModeBar": False, "scrollZoom": False})
-            st.caption("센서 값 입력 후 **분석 실행**을 클릭하면 위험 부품이 강조됩니다.")
-        with col_result:
-            st.plotly_chart(make_gauge(0.0), use_container_width=True)
-            st.info("분석 결과가 여기에 표시됩니다.")
+            risk_types = _get_risk_types(
+                sensor["tool_wear"], sensor["air_temperature"], sensor["process_temperature"],
+                sensor["torque"], sensor["rotational_speed"],
+            )
+            st.html(result_html(prediction, risk_types))
+            options = _call_api("/suggest", sensor)
+            if options is None:
+                st.html('<p class="note">조건을 바꾼 결과를 계산하지 못했습니다.</p>')
+            elif not options:
+                st.html('<p class="note">지금 조건에서는 바꿀 것이 없습니다.</p>')
+            else:
+                st.html('<div class="section">조건을 바꾸면</div>' + suggestions_html(options, sensor)
+                        + '<p class="note">모델로 다시 계산한 추정값입니다. '
+                          '실제 설비에서 확인한 효과는 아닙니다.</p>')
+
+
+with tab1:
+    prediction_tab()
 
 # ════════════════════════════════════════════════════════
 # Tab 2: 구매수요 예측 대시보드
 # ════════════════════════════════════════════════════════
 with tab2:
-    st.subheader("🛒 공구 재고 현황 & 주문 권장")
+    st.subheader("공구 재고 현황 & 주문 권장")
 
     try:
         engine2 = create_engine(f"sqlite:///{DB_PATH}")
@@ -427,7 +405,7 @@ with tab2:
 # Tab 3: AI 질의응답 (영구 채팅 이력)
 # ════════════════════════════════════════════════════════
 with tab3:
-    st.subheader("💬 AI 질의응답")
+    st.subheader("AI 질의응답")
     st.caption("고장·불량 관련 질문 → 설비고장 Agent | 재고·주문 관련 → 구매수요 예측 Agent")
 
     save_history = st.toggle("💾 대화 내용 저장", value=True,

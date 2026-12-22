@@ -1,0 +1,50 @@
+/* 색은 위험 등급에만 쓴다. 나머지는 글자색을 옅게 해서 밝은 화면과 어두운 화면에 함께 맞춘다 */
+.stApp {
+  --normal: #2f9e62; --caution: #c99700; --warning: #e0701a; --critical: #d63a34;
+  --line: color-mix(in srgb, currentColor 16%, transparent);
+  --soft: color-mix(in srgb, currentColor 6%, transparent);
+  --sub: color-mix(in srgb, currentColor 68%, transparent);
+}
+.stMainBlockContainer { max-width: 1160px; padding-top: 2.5rem; }
+.stButton button:active { transform: scale(0.97); }
+
+.app-title { font-size: 1.6rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; }
+.app-sub, .note { color: var(--sub); font-size: 0.875rem; line-height: 1.5; }
+.options + .note { margin-top: 0.75rem; }
+.section { font-size: 1rem; font-weight: 600; margin: 1.75rem 0 0.5rem; }
+
+.normal { --risk: var(--normal); } .caution { --risk: var(--caution); }
+.warning { --risk: var(--warning); } .critical { --risk: var(--critical); }
+
+/* 결과: 등급과 할 일을 가장 크게 */
+.result { border: 1px solid var(--line); border-radius: 14px; padding: 1.25rem 1.5rem 1.5rem; }
+.result .top { display: flex; justify-content: space-between; align-items: center; gap: 1.5rem; flex-wrap: wrap; }
+.result .level { display: flex; align-items: center; gap: 0.6rem; font-size: 0.95rem; font-weight: 600; }
+.result .level i { width: 0.8rem; height: 0.8rem; border-radius: 50%; background: var(--risk); }
+.result .action { font-size: 1.6rem; font-weight: 700; letter-spacing: -0.025em; line-height: 1.2; margin: 0.4rem 0 0.9rem; word-break: keep-all; }
+.result ul { margin: 0; padding-left: 1.1rem; font-size: 0.925rem; line-height: 1.6; word-break: keep-all; }
+.result .words { flex: 1 1 14rem; }
+.machine { position: relative; flex: 0 0 210px; height: 140px; font-size: 0.75rem; }
+.machine div { position: absolute; display: grid; place-items: center; border-radius: 6px; background: var(--soft); box-shadow: inset 0 0 0 1px var(--line); }
+.machine .on { background: var(--risk); box-shadow: none; color: #fff; font-weight: 700; }
+.caution .machine .on { color: #1b2430; }
+
+/* 확률 막대: 등급 경계 30 · 60 · 80%에 눈금 */
+.meter { margin-top: 1.25rem; }
+.meter .head { display: flex; justify-content: space-between; align-items: baseline; font-size: 0.875rem; }
+.num { font-variant-numeric: tabular-nums; font-weight: 700; }
+.meter .num { font-size: 1.35rem; }
+.track { position: relative; height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; }
+.track b { position: absolute; inset: 0 auto 0 0; background: var(--risk); }
+.ticks { position: relative; height: 1.2rem; font-size: 0.75rem; color: var(--sub); }
+.ticks span { position: absolute; transform: translateX(-50%); top: 0.2rem; white-space: nowrap; }
+
+/* 조건 바꿔 보기 */
+.options { border-top: 1px solid var(--line); }
+.options > div { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(70px, 1fr) 7.2rem; gap: 1rem; align-items: center; padding: 0.75rem 0; border-bottom: 1px solid var(--line); font-size: 0.95rem; }
+.options .what { font-weight: 600; word-break: keep-all; }
+.options .what small { display: block; font-weight: 400; color: var(--sub); }
+.options .to { text-align: right; }
+.options .to small { display: block; color: var(--sub); }
+@media (max-width: 640px) { .options > div { grid-template-columns: minmax(0, 1fr) 6.5rem; } .options .track { display: none; } }
+@media (prefers-reduced-motion: reduce) { .stButton button:active { transform: none; } }

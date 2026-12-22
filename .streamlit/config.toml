@@ -1,0 +1,18 @@
+[client]
+toolbarMode = "minimal"
+
+[theme]
+font = "Pretendard, -apple-system, 'Segoe UI', 'Malgun Gothic', sans-serif"
+baseRadius = "medium"
+
+[theme.light]
+primaryColor = "#1f5fbf"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f2f4f7"
+textColor = "#1b2430"
+
+[theme.dark]
+primaryColor = "#6ea8ff"
+backgroundColor = "#14181d"
+secondaryBackgroundColor = "#1f252c"
+textColor = "#e6eaef"
