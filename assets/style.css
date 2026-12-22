@@ -89,4 +89,21 @@
 .options.rates > div { grid-template-columns: 5.2rem minmax(0, 1fr) 7rem; padding: 0.55rem 0; font-size: 0.875rem; }
 @media (max-width: 640px) { .options.causes > div { grid-template-columns: minmax(0, 1fr) 6.5rem; } .options.causes .track { grid-column: 1 / -1; order: 1; } }
 
-.ask { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.01em; margin: 2.5rem 0 0.5rem; }
+.ask { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.01em; margin: 2.5rem 0 0.5rem; word-break: keep-all; }
+/* 대화 목록: 열린 대화만 배경을 칠하고, 메뉴는 올렸을 때 보인다 */
+.st-key-chat_list { gap: 0.125rem; max-height: 70vh; overflow-y: auto; }
+.day { color: var(--sub); font-size: 0.8rem; margin: 1rem 0 0.25rem 0.625rem; }
+[class*="st-key-chat_open_"], [class*="st-key-chat_closed_"] { flex-wrap: nowrap; border-radius: 8px; padding-left: 0.625rem; }
+[class*="st-key-chat_open_"] { background: color-mix(in srgb, currentColor 9%, transparent); }
+[class*="st-key-open_"] { min-width: 0; flex: 1; }
+[class*="st-key-open_"] button { justify-content: flex-start; min-height: 2.5rem; }
+[class*="st-key-open_"] button > div, [class*="st-key-open_"] button p { display: block; width: 100%; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[class*="st-key-chat_"] .stPopover { width: auto; flex: none; }
+[class*="st-key-chat_"] .stPopover button { padding: 0 0.5rem; }
+[class*="st-key-chat_"] .stPopover [data-testid="stIconMaterial"]:not(:first-child) { display: none; }
+[data-testid="stPopoverBody"]:has([class*="st-key-delete_"]) { width: auto; min-width: 0; padding: 0.25rem 1rem; }
+@media (hover: hover) {
+  [class*="st-key-chat_closed_"]:hover { background: var(--soft); }
+  [class*="st-key-chat_closed_"]:not(:hover, :focus-within) .stPopover { opacity: 0; }
+}
+@media (max-width: 640px) { .stColumn:has(.st-key-chat_list) { order: 1; } }

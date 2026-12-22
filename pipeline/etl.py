@@ -1,10 +1,13 @@
 # ETL(Extract, Transform, Load)  파이프라인: 데이터 추출, 변환, 적재
 
+import sys
 import pandas as pd
 from pathlib import Path
 from sqlalchemy import create_engine
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT_DIR))
+import chat_store
 DATA_PATH = ROOT_DIR / 'data' / 'predictive_maintenance.csv'
 SQLITE_PATH = ROOT_DIR / 'data' / 'predictive_maintenance.db'
 TABLE_NAME = 'predictive_maintenance'
@@ -86,19 +89,7 @@ def load_mes(prod_csv: Path, defect_csv: Path, sqlite_path: Path = SQLITE_PATH) 
 
 def create_chat_history_table(sqlite_path: Path = SQLITE_PATH) -> None:
     """chat_history 테이블 생성 (없을 때만)"""
-    import sqlalchemy
-    engine = create_engine(f"sqlite:///{sqlite_path}")
-    with engine.connect() as conn:
-        conn.execute(sqlalchemy.text("""
-            CREATE TABLE IF NOT EXISTS chat_history (
-                id         INTEGER PRIMARY KEY AUTOINCREMENT,
-                role       TEXT NOT NULL,
-                content    TEXT NOT NULL,
-                agent      TEXT NOT NULL DEFAULT 'unknown',
-                created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
-            )
-        """))
-        conn.commit()
+    chat_store.prepare(sqlite_path)
     print("chat_history 테이블 준비 완료")
 
 

@@ -4,7 +4,6 @@ CNC 밀링 머신 - 설비 고장 예측 & 구매수요 예측 AI Agent 대시�
       streamlit run app.py
 """
 import os
-import sqlite3
 import sys
 from datetime import date, timedelta
 from html import escape
@@ -21,6 +20,7 @@ ROOT_DIR = Path(__file__).resolve().parent
 load_dotenv(ROOT_DIR / ".env", override=True)  # 켜 둔 채 키를 바꿔도 다음 질문부터 쓴다
 sys.path.insert(0, str(ROOT_DIR))
 
+import chat_store
 from agents.agent import ask
 from agents.procurement_tools import order_plan
 from machine_drawing import machine_html
@@ -169,62 +169,6 @@ def failure_rate_html(df: pd.DataFrame, column: str, edges: list, unit: str) -> 
         for name, (_, r) in zip(names, stats.iterrows())
     )
     return f'<div class="options rates">{rows}</div>'
-
-
-# ── 채팅 이력 DB 헬퍼 ────────────────────────────────────────────────
-def _save_chat_message(role: str, content: str, agent: str) -> None:
-    try:
-        conn = sqlite3.connect(DB_PATH)
-        conn.execute(
-            "INSERT INTO chat_history (role, content, agent) VALUES (?, ?, ?)",
-            (role, content, agent),
-        )
-        conn.commit()
-        conn.close()
-    except Exception:
-        pass
-
-
-def _load_saved_history() -> list:
-    """DB에 저장된 전체 대화 이력을 시간순으로 불러옵니다."""
-    try:
-        conn = sqlite3.connect(DB_PATH)
-        rows = conn.execute(
-            "SELECT role, content, agent, created_at "
-            "FROM chat_history ORDER BY id"
-        ).fetchall()
-        conn.close()
-        return [
-            {"role": r[0], "content": r[1], "agent": r[2], "created_at": r[3]}
-            for r in rows
-        ]
-    except Exception:
-        return []
-
-
-def _delete_all_history() -> None:
-    """저장된 전체 대화 이력을 삭제합니다."""
-    try:
-        conn = sqlite3.connect(DB_PATH)
-        conn.execute("DELETE FROM chat_history")
-        conn.commit()
-        conn.close()
-    except Exception:
-        pass
-
-
-def _delete_history_by_date(day: str) -> None:
-    """특정 날짜(YYYY-MM-DD)의 대화 이력을 삭제합니다."""
-    try:
-        conn = sqlite3.connect(DB_PATH)
-        conn.execute(
-            "DELETE FROM chat_history WHERE substr(created_at, 1, 10) = ?",
-            (day,),
-        )
-        conn.commit()
-        conn.close()
-    except Exception:
-        pass
 
 
 # ── 탭 구성 ─────────────────────────────────────────────────────────
@@ -398,7 +342,7 @@ with tab2:
     order_tab()
 
 # ════════════════════════════════════════════════════════
-# Tab 3: AI 질의응답 (영구 채팅 이력)
+# Tab 3: AI 질의응답 (왼쪽 대화 목록, 오른쪽 대화)
 # ════════════════════════════════════════════════════════
 _EXAMPLE_QUESTIONS = [
     "공구 마모가 210분이면 위험해? 엔드밀 10mm 재고도 알려줘",
@@ -406,9 +350,6 @@ _EXAMPLE_QUESTIONS = [
     "가장 많은 고장 원인이 뭐야?",
     "최근 고장 사례 보여줘",
 ]
-
-
-_OLD_AGENTS = {"failure", "procurement", "unknown"}  # 담당을 나누던 때 저장한 대화
 
 
 def _show_message(role: str, content: str, sources: str = "") -> None:
@@ -422,35 +363,41 @@ def _set_question(text: str | None = None) -> None:
     st.session_state.pending_question = text or st.session_state.question
 
 
-def _set_chat(messages: list) -> None:
-    st.session_state.chat_messages = messages
+def _open_chat(chat_id: int | None = None, messages: list | None = None) -> None:
+    st.session_state.chat_id = chat_id
+    st.session_state.chat_messages = messages or []
 
 
-def saved_chats() -> None:
-    saved = _load_saved_history()
-    by_date = {}
-    for m in saved:
-        by_date.setdefault((m["created_at"] or "")[:10] or "날짜 미상", []).append(m)
+def _delete_chat(chat_id: int) -> None:
+    chat_store.delete_chat(chat_id)
+    if chat_id == st.session_state.chat_id:
+        _open_chat()
 
-    with st.expander(f"지난 대화 ({len(by_date)}일)" if by_date else "지난 대화"):
-        st.toggle("대화 저장", key="save_history", help="끄면 지금부터 하는 대화는 저장하지 않습니다.")
-        for day, msgs in reversed(by_date.items()):
-            questions = [m["content"] for m in msgs if m["role"] == "user"]
-            more = f" 외 {len(questions) - 1}개" if len(questions) > 1 else ""
-            with st.container(horizontal=True, vertical_alignment="center"):
-                st.markdown(f"**{day}** {questions[0] if questions else ''}{more}")
-                st.button("불러오기", key=f"resume_{day}", on_click=_set_chat, args=([
-                    {"role": m["role"], "content": m["content"], "sources": "" if m["agent"] in _OLD_AGENTS else m["agent"]}
-                    for m in msgs],))
-                st.button("삭제", key=f"del_{day}", on_click=_delete_history_by_date, args=(day,))
-        if len(by_date) > 1:
-            st.button("전체 삭제", key="del_all", on_click=_delete_all_history)
+
+def chat_list() -> None:
+    st.button("새 대화", icon=":material/add:", on_click=_open_chat, width="stretch")
+    day = None
+    for chat in chat_store.load_chats():
+        if chat["day"] != day:
+            day = chat["day"]
+            name = {date.today(): "오늘", date.today() - timedelta(days=1): "어제"}.get(date.fromisoformat(day), day)
+            st.html(f'<div class="day">{name}</div>')
+        # 열려 있는 대화는 key를 다르게 해서 CSS로 배경을 칠한다
+        state = "open" if chat["id"] == st.session_state.chat_id else "closed"
+        with st.container(horizontal=True, vertical_alignment="center", gap=None, key=f"chat_{state}_{chat['id']}"):
+            st.button(chat["title"], key=f"open_{chat['id']}", type="tertiary", width="stretch",
+                      on_click=_open_chat, args=(chat["id"], chat["messages"]))
+            with st.popover("", icon=":material/more_horiz:", type="tertiary", help="대화 메뉴"):
+                st.button("삭제", icon=":material/delete:", key=f"delete_{chat['id']}", type="tertiary",
+                          on_click=_delete_chat, args=(chat["id"],))
 
 
 @st.fragment  # 답을 기다리는 동안 다른 탭은 그대로 둔다
 def ai_tab() -> None:
-    messages = st.session_state.setdefault("chat_messages", [])
-    st.session_state.setdefault("save_history", True)
+    if "chat_messages" not in st.session_state:
+        chat_store.prepare()
+        _open_chat()
+    messages = st.session_state.chat_messages
     question = st.session_state.pop("pending_question", None)
     has_key = bool(os.getenv("GROQ_API_KEY"))
 
@@ -458,18 +405,16 @@ def ai_tab() -> None:
         st.info("AI 답변에는 Groq API 키가 필요합니다. `.env` 파일에 `GROQ_API_KEY`를 넣고 "
                 "새로고침하세요. 다른 탭은 키 없이도 쓸 수 있습니다.")
 
-    if messages or question:
-        with st.container(horizontal=True, horizontal_alignment="right"):
-            st.button("새 대화", icon=":material/add:", on_click=_set_chat, args=([],))
-    else:
-        st.html('<div class="ask">설비와 공구에 대해 물어보세요</div>')
-
-    chat = st.container()
-    st.chat_input("질문을 입력하세요", key="question", on_submit=_set_question, disabled=not has_key)
-    if not (messages or question):
-        with st.container(horizontal=True):
-            for example in _EXAMPLE_QUESTIONS:
-                st.button(example, on_click=_set_question, args=(example,), disabled=not has_key)
+    list_col, chat_col = st.columns([1, 3], gap="large")
+    with chat_col:
+        if not (messages or question):
+            st.html('<div class="ask">설비와 공구에 대해 물어보세요</div>')
+        chat = st.container()
+        st.chat_input("질문을 입력하세요", key="question", on_submit=_set_question, disabled=not has_key)
+        if not (messages or question):
+            with st.container(horizontal=True):
+                for example in _EXAMPLE_QUESTIONS:
+                    st.button(example, on_click=_set_question, args=(example,), disabled=not has_key)
 
     with chat:
         for msg in messages:
@@ -488,11 +433,11 @@ def ai_tab() -> None:
                 _show_message("assistant", answer, sources)
                 messages += [{"role": "user", "content": question, "sources": ""},
                              {"role": "assistant", "content": answer, "sources": sources}]
-                if st.session_state.save_history:
-                    _save_chat_message("user", question, "")
-                    _save_chat_message("assistant", answer, sources)
+                st.session_state.chat_id = chat_store.save_turn(
+                    st.session_state.chat_id, question, answer, sources)
 
-    saved_chats()
+    with list_col.container(key="chat_list"):  # 방금 저장한 대화도 보이게 답변 뒤에 그린다
+        chat_list()
 
 
 with tab3:
