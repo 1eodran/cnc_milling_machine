@@ -233,10 +233,24 @@ cnc_milling_machine/
 ├── data/                    # 센서 CSV, 합성 ERP/MES, 생성 스크립트
 ├── notebooks/               # EDA, 모델 학습 과정
 ├── docs/                    # 설계 문서, 화면 이미지
-└── tests/                   # pytest
+├── tests/                   # pytest
+├── Dockerfile               # API와 화면이 같이 쓰는 이미지
+└── docker-compose.yml       # API + 화면 실행
 ```
 
 ## 실행 방법
+
+### Docker로 실행
+
+`.env.example`을 복사해 `.env`를 만들고 키를 입력한 뒤 실행합니다. DB 만들기와 예측 API, 화면이 한 번에 준비됩니다.
+
+```powershell
+docker compose up -d --build
+```
+
+브라우저에서 `http://localhost:8501`로 접속합니다. `docker compose down`으로 멈춰도 대화 기록은 남습니다. AWS에 올리는 방법은 [배달도서관 저장소의 배포 안내](https://github.com/1eodran/library_delivery/blob/main/deploy/README.md)에 함께 정리했습니다.
+
+### 직접 설치해 실행
 
 **1. 가상환경과 패키지 설치**
 
