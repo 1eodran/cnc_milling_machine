@@ -16,7 +16,7 @@
   const show = () => button.setAttribute("aria-checked", isDark());
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 
-  button.onclick = async () => {
+  button.onclick = async (event) => {
     const next = isDark() ? "Light" : "Dark";
     button.setAttribute("aria-checked", next === "Dark");
     document.body.classList.add("switching-theme");
@@ -35,7 +35,7 @@
     await wait(300);
     document.body.classList.remove("switching-theme");
     show();
-    button.focus();
+    if (event.detail === 0) button.focus();  // 키보드로 눌렀을 때만 자리를 되돌린다
   };
   setTimeout(show, 300);
 })();

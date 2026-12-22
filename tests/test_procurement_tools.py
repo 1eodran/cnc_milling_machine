@@ -82,6 +82,6 @@ def test_passed_deadline_is_marked():
     from datetime import date
     from agents.procurement_tools import _deadline_text
     today = date(2026, 12, 22)
-    assert _deadline_text(date(2026, 12, 16), today) == "주문 마감 12/16 (6일 지남, 바로 주문해야 함)"
-    assert _deadline_text(today, today) == "주문 마감 12/22 (오늘)"
+    assert _deadline_text(date(2026, 12, 16), today) == "오늘 바로 주문 (주문 마감 6일 지남, 마감일은 12/16였음)"
+    assert _deadline_text(today, today) == "오늘까지 주문 (주문 마감 12/22)"
     assert _deadline_text(date(2026, 12, 27), today) == "주문 마감 12/27"

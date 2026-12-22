@@ -1,6 +1,7 @@
 import sys
 from pathlib import Path
 
+import pytest
 from groq import GroqError
 from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
@@ -22,6 +23,12 @@ class FakeLLM:
     def answer(self, messages):
         self.seen.append(list(messages))
         return self.responses.pop(0)
+
+
+@pytest.fixture(autouse=True)
+def no_db(monkeypatch):
+    """GitHub Actions에는 DB가 없어서 재고 도구만 바꿔 둔다."""
+    monkeypatch.setitem(agent.TOOLS, "get_inventory_status_tool", RunnableLambda(lambda args: "재고 6개"))
 
 
 def _call(name, args=None):

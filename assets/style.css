@@ -73,15 +73,14 @@
 /* 제목 줄과 다크 모드 스위치 */
 .stAppHeader { background: none; pointer-events: none; }
 .app-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
-.theme-switch { flex: none; padding: 0.4rem 0; border: 0; background: none; cursor: pointer; }
-.theme-switch i { display: block; position: relative; width: 3.75rem; height: 2rem; border-radius: 1rem; background: #dbe6f3; transition: background 0.2s; }
-.theme-switch i::after { content: "☀️"; position: absolute; top: 3px; left: 3px; display: grid; place-items: center; width: 1.625rem; height: 1.625rem; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px #0004; font-size: 0.95rem; font-style: normal; line-height: 1; transition: transform 0.2s; }
-.theme-switch[aria-checked="true"] i { background: #34445c; }
-.theme-switch[aria-checked="true"] i::after { content: "🌙"; background: #14181d; transform: translateX(1.75rem); }
-.theme-switch:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 6px; }
+.theme-switch { flex: none; margin-right: -0.6875rem; width: 2.75rem; height: 2.75rem; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--sub); cursor: pointer; }
+.theme-switch i { --icon: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMDAwIiBzdHJva2Utd2lkdGg9IjEuNzUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PGNpcmNsZSBjeD0iMTIiIGN5PSIxMiIgcj0iNCIvPjxwYXRoIGQ9Ik0xMiAzdjEuNU0xMiAxOS41VjIxTTMgMTJoMS41TTE5LjUgMTJIMjFNNS42IDUuNmwxLjEgMS4xTTE3LjMgMTcuM2wxLjEgMS4xTTUuNiAxOC40bDEuMS0xLjFNMTcuMyA2LjdsMS4xLTEuMSIvPjwvc3ZnPg=="); width: 1.375rem; height: 1.375rem; background: currentColor; -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat; }
+.theme-switch[aria-checked="true"] i { --icon: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMDAwIiBzdHJva2Utd2lkdGg9IjEuNzUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBhdGggZD0iTTIwIDE0LjVBOC41IDguNSAwIDAgMSA5LjUgNGE4LjUgOC41IDAgMSAwIDEwLjUgMTAuNXoiLz48L3N2Zz4="); }
+.theme-switch:active { background: var(--soft); }
+@media (hover: hover) { .theme-switch:hover { background: var(--soft); color: inherit; } }
+.theme-switch:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .stMainMenu { visibility: hidden; }
 .switching-theme [data-testid="stMainMenuPopover"] { opacity: 0; }
-@media (prefers-reduced-motion: reduce) { .theme-switch i, .theme-switch i::after { transition: none; } }
 
 /* 설비 현황: 막대는 회색, 가장 높은 것만 강조 */
 .causes, .rates { --risk: color-mix(in srgb, currentColor 50%, transparent); }

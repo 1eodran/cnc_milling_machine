@@ -56,10 +56,11 @@ def order_plan(today: date, cover_days: int = 30) -> list[dict]:
 
 def _deadline_text(deadline: date, today: date) -> str:
     late = (today - deadline).days
-    text_ = f"주문 마감 {deadline.strftime('%m/%d')}"
+    day = deadline.strftime("%m/%d")
     if late > 0:
-        return f"{text_} ({late}일 지남, 바로 주문해야 함)"
-    return f"{text_} (오늘)" if late == 0 else text_
+        # 날짜를 앞에 두면 AI가 지난 날짜를 "그날까지 주문"으로 안내한다
+        return f"오늘 바로 주문 (주문 마감 {late}일 지남, 마감일은 {day}였음)"
+    return f"오늘까지 주문 (주문 마감 {day})" if late == 0 else f"주문 마감 {day}"
 
 
 @tool
