@@ -1,13 +1,16 @@
 """
 CNC 밀링 머신 - 설비 고장 예측 & 구매수요 예측 AI Agent 대시보드
-실행: streamlit run app.py
+실행: uvicorn api.main:app --port 8000  (고장 예측 API, 다른 터미널)
+      streamlit run app.py
 """
+import os
 import sqlite3
 import sys
 from pathlib import Path
 
 import pandas as pd
 import plotly.graph_objects as go
+import requests
 import streamlit as st
 from dotenv import load_dotenv
 from sqlalchemy import create_engine
@@ -16,8 +19,9 @@ ROOT_DIR = Path(__file__).resolve().parent
 load_dotenv(ROOT_DIR / ".env")
 sys.path.insert(0, str(ROOT_DIR))
 
-from agents.failure_agent import predict_failure_tool, run_failure_agent
+from agents.failure_agent import run_failure_agent
 from agents.procurement_agent import run_procurement_agent
+from agents.router import choose_agent
 
 # ── 페이지 설정 ──────────────────────────────────────────────────────
 st.set_page_config(
@@ -28,17 +32,20 @@ st.set_page_config(
 )
 
 DB_PATH = ROOT_DIR / "data" / "predictive_maintenance.db"
+API_URL = os.getenv("API_URL", "http://localhost:8000")
 
 
 # ── 공통 헬퍼 ───────────────────────────────────────────────────────
-def _parse_prob(tool_output: str) -> float:
-    for line in tool_output.splitlines():
-        if "고장 확률" in line:
-            try:
-                return float(line.split(":")[1].strip().replace("%", "")) / 100
-            except (IndexError, ValueError):
-                pass
-    return 0.0
+def _request_prediction(sensor: dict) -> dict | None:
+    """고장 예측 API를 호출합니다. 실패하면 화면에 알리고 None을 반환합니다."""
+    try:
+        res = requests.post(f"{API_URL}/predict", json=sensor, timeout=10)
+        res.raise_for_status()
+        return res.json()
+    except requests.RequestException:
+        st.error("고장 예측 API에 연결할 수 없습니다. "
+                 "`uvicorn api.main:app --port 8000`을 실행했는지 확인하세요.")
+        return None
 
 
 def _risk_color(prob: float) -> str:
@@ -253,10 +260,8 @@ def _delete_history_by_date(day: str) -> None:
 
 
 def _route_agent(query: str):
-    proc_kw = {"재고", "주문", "공구", "구매", "납기", "발주", "소진", "erp"}
-    if any(kw in query.lower() for kw in proc_kw):
-        return "procurement", run_procurement_agent
-    return "failure", run_failure_agent
+    name = choose_agent(query)
+    return name, run_procurement_agent if name == "procurement" else run_failure_agent
 
 
 # ── 탭 구성 ─────────────────────────────────────────────────────────
@@ -294,8 +299,9 @@ with tab1:
 
     st.divider()
 
+    prediction = None
     if analyze_btn:
-        tool_output = predict_failure_tool.invoke({
+        prediction = _request_prediction({
             "air_temperature":     air_temp,
             "process_temperature": proc_temp,
             "rotational_speed":    rpm,
@@ -303,7 +309,9 @@ with tab1:
             "tool_wear":           tool_wear,
             "machine_type":        machine_type,
         })
-        prob       = _parse_prob(tool_output)
+
+    if prediction:
+        prob       = prediction["failure_probability"]
         risk_types = _get_risk_types(tool_wear, air_temp, proc_temp, torque, rpm)
 
         col_diagram, col_result = st.columns([2, 1])
@@ -320,26 +328,14 @@ with tab1:
             )
 
         # 분석 결과 — 전체 폭으로 한눈에
-        result, causes = {}, []
-        for line in tool_output.splitlines():
-            s = line.strip()
-            if not s:
-                continue
-            if s.startswith("-"):
-                causes.append(s.lstrip("- ").strip())
-            elif ":" in s:
-                k, _, v = s.partition(":")
-                if v.strip():
-                    result[k.strip()] = v.strip()
-
         st.divider()
         st.subheader("분석 결과")
         m1, m2 = st.columns(2)
-        m1.metric("고장 확률", result.get("고장 확률", f"{prob * 100:.1f}%"))
-        m2.metric("위험 등급", result.get("위험 등급", label))
-        st.info(f"**권장 조치** — {result.get('권장 조치', '-')}")
-        if causes:
-            st.warning("**위험 요인**\n\n" + "\n".join(f"- {c}" for c in causes))
+        m1.metric("고장 확률", f"{prob * 100:.1f}%")
+        m2.metric("위험 등급", prediction["risk_level"])
+        st.info(f"**권장 조치** — {prediction['action']}")
+        if prediction["causes"]:
+            st.warning("**위험 요인**\n\n" + "\n".join(f"- {c}" for c in prediction["causes"]))
         else:
             st.success("특이 위험 요인 없음 — 정상 범위")
     else:
