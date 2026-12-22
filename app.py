@@ -170,6 +170,17 @@ tab1, tab2, tab3, tab4 = st.tabs(
 _ORDER_CLASS = {"긴급": "critical", "주의": "caution", "정상": "normal"}
 
 
+def stock_overview_html(plan: list) -> str:
+    """모든 공구의 재고를 한 줄로 보여 준다. 점 색은 주문 긴급도다."""
+    tools = "".join(f'''
+<div class="{_ORDER_CLASS[p["urgency"]]}">
+  <div class="name">{tool_icon_html(p["tool_name"])}{escape(p["tool_name"])}</div>
+  <div class="num">{p["stock_qty"]:,}개</div>
+  <small><i></i>{p["days_left"]}일치</small>
+</div>''' for p in plan)
+    return f'<div class="section">전체 재고</div><div class="stocks">{tools}</div>'
+
+
 def order_rows_html(plan: list) -> str:
     today = date.today()
     rows = ""
@@ -189,7 +200,7 @@ def order_rows_html(plan: list) -> str:
                                  f"앞으로 {CHART_DAYS}일 재고: {dates}")
         rows += f'''
 <div class="{_ORDER_CLASS[p["urgency"]]}">
-  <div class="tool">{tool_icon_html(p["tool_name"])}<div class="what">{escape(p["tool_name"])}<small>재고 {p["stock_qty"]:,}개, {p["days_left"]}일치 남음</small></div></div>
+  <div class="tool">{tool_icon_html(p["tool_name"])}<div class="what">{escape(p["tool_name"])}</div></div>
   <div class="stock">{chart}<small><span>{dates}</span><span>{CHART_DAYS}일 뒤</span></small></div>
   <div class="to"><span class="num">{p["order_deadline"]:%m/%d}까지</span><small><i></i>{when}</small></div>
   <div class="to">{order}</div>
@@ -310,6 +321,7 @@ def order_tab() -> None:
     items = ([p for p in plan if p["urgency"] == "긴급"]
              or [p for p in plan if p["urgency"] == "주의"])
     rest = [p for p in plan if p not in items]
+    st.html(stock_overview_html(plan))
     st.html(order_card_html(items))
     if items:
         with st.container(horizontal=True, vertical_alignment="bottom"):
