@@ -1,10 +1,11 @@
 """
-CNC 밀링 머신 - 설비 고장 예측 & 구매수요 예측 AI Agent 대시보드
+미리밀링 - CNC 밀링머신 고장 예측 · 구매 수요 Agent 대시보드
 실행: uvicorn api.main:app --port 8000  (고장 예측 API, 다른 터미널)
       streamlit run app.py
 """
 import os
 import sys
+from base64 import b64encode
 from datetime import date, timedelta
 from html import escape
 from pathlib import Path
@@ -28,7 +29,7 @@ from tool_drawing import CHART_DAYS, stock_chart_html, tool_icon_html
 
 # ── 페이지 설정 ──────────────────────────────────────────────────────
 st.set_page_config(
-    page_title="CNC 설비 고장 예측",
+    page_title="미리밀링 · CNC 밀링머신 고장 예측",
     page_icon=str(ROOT_DIR / "assets" / "favicon.svg"),
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -158,7 +159,8 @@ def failure_rate_html(df: pd.DataFrame, column: str, edges: list, unit: str) -> 
 
 # ── 탭 구성 ─────────────────────────────────────────────────────────
 st.html(ROOT_DIR / "assets" / "style.css")
-st.html((ROOT_DIR / "assets" / "header.html").read_text(encoding="utf-8"), unsafe_allow_javascript=True)
+icon = b64encode((ROOT_DIR / "assets" / "favicon.svg").read_bytes()).decode()
+st.html((ROOT_DIR / "assets" / "header.html").read_text(encoding="utf-8").replace("{icon}", icon), unsafe_allow_javascript=True)
 
 tab1, tab2, tab3, tab4 = st.tabs(
     ["고장 예측", "공구 주문", "AI 질의응답", "설비 현황"]

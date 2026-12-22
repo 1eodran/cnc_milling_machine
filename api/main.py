@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from models.predictor import predict_failure, suggest_changes
 
-app = FastAPI(title="CNC 설비 고장 예측 API")
+app = FastAPI(title="미리밀링 · CNC 밀링머신 고장 예측 API")
 
 
 class SensorInput(BaseModel):
