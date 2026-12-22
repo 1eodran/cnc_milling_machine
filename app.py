@@ -256,8 +256,27 @@ tab1, tab2, tab3, tab4 = st.tabs(
 _ORDER_CLASS = {"긴급": "critical", "주의": "caution", "정상": "normal"}
 
 
-def order_summary_html(plan: list) -> str:
-    """오늘(없으면 이번 주) 주문할 공구를 가장 크게 보여 준다."""
+def order_rows_html(plan: list) -> str:
+    rows = ""
+    for p in plan:
+        late = (date.today() - p["order_deadline"]).days
+        when = f"{late}일 지남" if late > 0 else "오늘 마감" if late == 0 else f"{-late}일 남음"
+        if p["urgency"] == "정상":
+            order = "<small>아직 주문할 필요 없음</small>"
+        else:
+            order = f'<span class="num">{p["order_qty"]:,}개</span><small>{p["order_cost"]:,}원</small>'
+        rows += f'''
+<div class="{_ORDER_CLASS[p["urgency"]]}">
+  <div class="what">{escape(p["tool_name"])}<small>재고 {p["stock_qty"]:,}개, 하루 {p["avg_daily_usage"]:g}개 사용</small></div>
+  <div class="stock"><div class="track"><b style="width:{min(p["days_left"] / 30, 1):.0%}"></b></div><small>{p["days_left"]}일치 남음, 납기 {p["lead_time_days"]}일</small></div>
+  <div class="to"><span class="num">{p["order_deadline"]:%m/%d}까지</span><small>{when}</small></div>
+  <div class="to">{order}</div>
+</div>'''
+    return f'<div class="options orders">{rows}</div>'
+
+
+def order_html(plan: list) -> str:
+    """오늘(없으면 이번 주) 주문할 공구를 카드에 크게, 나머지는 아래에 보여 준다."""
     urgent = [p for p in plan if p["urgency"] == "긴급"]
     soon = [p for p in plan if p["urgency"] == "주의"]
     if urgent:
@@ -267,47 +286,26 @@ def order_summary_html(plan: list) -> str:
     else:
         risk, level, action, items = "normal", "여유", "지금 주문할 공구가 없습니다", []
 
-    lines = ""
-    for p in items:
-        gap = p["lead_time_days"] - p["days_left"]
-        if gap > 0:
-            why = f"오늘 주문해도 약 {gap}일 동안 재고가 없습니다"
-        elif gap == 0:
-            why = "오늘 주문하면 재고가 떨어질 때 맞춰 도착합니다"
-        else:
-            why = f"{p['order_deadline']:%m/%d}까지 주문하면 됩니다"
-        lines += f"<li><b>{escape(p['tool_name'])} {p['order_qty']:,}개</b> {why}</li>"
+    warnings = "".join(
+        f"<li><b>{escape(p['tool_name'])}</b> 오늘 주문해도 약 {p['lead_time_days'] - p['days_left']}일 동안 재고가 없습니다</li>"
+        for p in items if p["lead_time_days"] > p["days_left"]
+    )
     total = sum(p["order_cost"] for p in items)
-    cost = f'<div class="cost">예상 금액<div class="num">{total:,}원</div></div>' if items else ""
+    rest = [p for p in plan if p not in items]
     return f'''
 <div class="result {risk}">
   <div class="top">
     <div class="words">
       <div class="level"><i></i>{level}</div>
       <div class="action">{action}</div>
-      {f"<ul>{lines}</ul>" if lines else ""}
+      {f"<ul>{warnings}</ul>" if warnings else ""}
     </div>
-    {cost}
+    {f'<div class="cost">예상 금액<div class="num">{total:,}원</div></div>' if items else ""}
   </div>
-</div>'''
-
-
-def order_table_html(plan: list) -> str:
-    scale = 30  # 막대 전체 길이 = 30일
-    today = date.today()
-    rows = ""
-    for p in plan:
-        late = (today - p["order_deadline"]).days
-        when = f"{late}일 지남" if late > 0 else "오늘" if late == 0 else f"{-late}일 남음"
-        rows += f'''
-<div class="{_ORDER_CLASS[p["urgency"]]}">
-  <div class="what">{escape(p["tool_name"])}<small>재고 {p["stock_qty"]:,}개, 하루 {p["avg_daily_usage"]:g}개 사용</small></div>
-  <div class="stock"><div class="track"><b style="width:{min(p["days_left"] / scale, 1):.0%}"></b><s style="left:{min(p["lead_time_days"] / scale, 1):.0%}"></s></div><small>{p["days_left"]}일치 남음, 납기 {p["lead_time_days"]}일</small></div>
-  <div class="to"><span class="num">{p["order_deadline"]:%m/%d}</span><small>{when}</small></div>
-  <div class="to"><span class="num">{p["order_qty"]:,}개</span><small>{p["order_cost"]:,}원</small></div>
-</div>'''
-    return ('<div class="options orders"><div class="head"><div>공구</div><div>남은 재고 (세로선은 납기)</div>'
-            f'<div class="to">주문 마감</div><div class="to">권장 수량</div></div>{rows}</div>')
+  {order_rows_html(items) if items else ""}
+</div>
+{f'<div class="section">다음 주문</div>{order_rows_html(rest)}' if rest else ""}
+<p class="note">주문 수량은 30일 사용량에 안전재고를 더한 값입니다.</p>'''
 
 
 _EXAMPLES = {
@@ -381,9 +379,7 @@ with tab2:
     except Exception:
         st.warning("erp_inventory 테이블이 없습니다. `python pipeline/etl.py`를 실행하세요.")
     else:
-        st.html(order_summary_html(plan))
-        st.html('<div class="section">공구별 주문 계획</div>' + order_table_html(plan)
-                + '<p class="note">권장 수량은 30일 사용량에 안전재고를 더한 값입니다.</p>')
+        st.html(order_html(plan))
 
 # ════════════════════════════════════════════════════════
 # Tab 3: AI 질의응답 (영구 채팅 이력)
