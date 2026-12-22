@@ -58,7 +58,7 @@ def test_boundary_value_is_accepted(wear):
 
 
 def test_agent_tool_returns_same_probability():
-    from agents.failure_agent import predict_failure_tool
+    from agents.failure_tools import predict_failure_tool
     prob = client.post("/predict", json=NORMAL).json()["failure_probability"]
     assert f"{prob * 100:.1f}%" in predict_failure_tool.invoke(NORMAL)
 

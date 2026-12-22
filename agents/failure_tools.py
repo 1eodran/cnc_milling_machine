@@ -1,24 +1,10 @@
-"""
-생산 설비 고장 예측 Agent
-
-LangChain 1.x에서 AgentExecutor/create_react_agent 제거됨.
-ChatOpenAI.bind_tools() + tool calling 루프로 대체 (더 안정적).
-
-도구 4개:
-  1. predict_failure_tool       — ML 모델로 고장 확률 예측
-  2. get_sensor_thresholds_tool — DB에서 정상/고장 설비 센서 통계 조회
-  3. get_failure_history_tool   — DB에서 실제 고장 사례 조회
-  4. get_failure_type_stats_tool— 고장 유형별 통계 조회
-"""
+"""설비 고장과 불량을 조회하는 도구"""
 
 from pathlib import Path
 
-from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
-from langchain_groq import ChatGroq
 from sqlalchemy import create_engine, text
 
-from agents.llm import AGENT_MODEL, ANSWER_RULES
 from models.predictor import TYPE_CODE_MAP, predict_failure
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
@@ -201,7 +187,7 @@ def get_failure_type_stats_tool() -> str:
 @tool
 def get_defect_history_tool(machine_id: str = "", limit: int = 10) -> str:
     """
-    MES에서 설비별 불량 이력을 조회합니다.
+    MES에서 최근 불량 이력을 한 건씩 조회합니다. 건수를 비교할 때는 쓰지 않습니다.
     machine_id: 설비 ID 필터 (빈 문자열이면 전체 조회)
     limit: 조회 건수 (기본값 10)
     """
@@ -242,7 +228,8 @@ def get_defect_history_tool(machine_id: str = "", limit: int = 10) -> str:
 
 @tool
 def get_defect_type_breakdown_tool() -> str:
-    """MES에서 불량 유형별 건수·비율·평균 불량률을 조회합니다."""
+    """MES 전체 기록에서 불량 유형별 건수·비율·평균 불량률과 설비별 건수를 조회합니다.
+    어느 설비에 어떤 불량이 많은지 물으면 이 도구를 씁니다."""
     engine = create_engine(f"sqlite:///{DB_PATH}")
     with engine.connect() as conn:
         rows = conn.execute(text("""
@@ -253,16 +240,24 @@ def get_defect_type_breakdown_tool() -> str:
             GROUP BY defect_type
             ORDER BY cnt DESC
         """)).fetchall()
+        by_machine = conn.execute(text("""
+            SELECT d.defect_type, p.machine_id, COUNT(*) AS cnt
+            FROM mes_defect d
+            JOIN mes_production p ON p.batch_id = d.batch_id
+            GROUP BY d.defect_type, p.machine_id
+            ORDER BY cnt DESC, p.machine_id
+        """)).fetchall()
 
     total = sum(r[1] for r in rows) or 1
     lines = ["불량 유형별 분포:"]
     for r in rows:
         pct = r[1] / total * 100
         lines.append(f"  {r[0]}: {r[1]}건 ({pct:.1f}%) — 평균 불량률 {r[2]}%")
+        machines = [f"{m} {cnt}건" for kind, m, cnt in by_machine if kind == r[0]]
+        lines.append(f"    설비별: {', '.join(machines)}")
     return "\n".join(lines)
 
 
-# ── Agent 루프 (OpenAI tool calling 방식) ──────────────────────────
 TOOLS = [
     predict_failure_tool,
     get_sensor_thresholds_tool,
@@ -271,48 +266,3 @@ TOOLS = [
     get_defect_history_tool,
     get_defect_type_breakdown_tool,
 ]
-_TOOL_MAP = {t.name: t for t in TOOLS}
-
-_SYSTEM_PROMPT = (
-    "당신은 공장 설비 담당자를 돕는 AI입니다. 도구로 데이터를 조회해 고장 위험과 이력을 알려 줍니다.\n"
-    + ANSWER_RULES
-)
-
-
-def run_failure_agent(user_input: str) -> str:
-    """설비 고장 분석 에이전트를 실행합니다."""
-    llm = ChatGroq(model=AGENT_MODEL, temperature=0)
-    llm_with_tools = llm.bind_tools(TOOLS)
-
-    messages = [
-        SystemMessage(content=_SYSTEM_PROMPT),
-        HumanMessage(content=user_input),
-    ]
-
-    for _ in range(10):
-        response = llm_with_tools.invoke(messages)
-        messages.append(response)
-
-        if not response.tool_calls:
-            return response.content
-
-        for tc in response.tool_calls:
-            tool_name = tc["name"]
-            tool_args = tc["args"]
-            tool_result = _TOOL_MAP[tool_name].invoke(tool_args)
-            messages.append(
-                ToolMessage(content=str(tool_result), tool_call_id=tc["id"])
-            )
-
-    return messages[-1].content if messages else ""
-
-
-if __name__ == "__main__":
-    from dotenv import load_dotenv
-    load_dotenv(ROOT_DIR / ".env")
-
-    sample = (
-        "air_temperature=298.1, process_temperature=308.6, rotational_speed=1551, "
-        "torque=42.8, tool_wear=200, machine_type=M 설비의 고장 위험을 종합 분석해줘."
-    )
-    print(run_failure_agent(sample))

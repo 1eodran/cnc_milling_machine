@@ -37,7 +37,7 @@ def mes_db(tmp_path):
 
 
 def test_get_defect_history(monkeypatch, mes_db):
-    import agents.failure_agent as m
+    import agents.failure_tools as m
     monkeypatch.setattr(m, "DB_PATH", mes_db)
     result = m.get_defect_history_tool.invoke({"machine_id": "M001", "limit": 10})
     assert "M001" in result
@@ -45,7 +45,7 @@ def test_get_defect_history(monkeypatch, mes_db):
 
 
 def test_get_defect_type_breakdown(monkeypatch, mes_db):
-    import agents.failure_agent as m
+    import agents.failure_tools as m
     monkeypatch.setattr(m, "DB_PATH", mes_db)
     result = m.get_defect_type_breakdown_tool.invoke({})
     assert "치수불량" in result
@@ -53,7 +53,7 @@ def test_get_defect_type_breakdown(monkeypatch, mes_db):
 
 
 def test_missing_sensor_values_are_reported():
-    import agents.failure_agent as m
+    import agents.failure_tools as m
     result = m.predict_failure_tool.invoke({"tool_wear": 210})
     assert "토크 39.6Nm" in result
     assert "공구 마모 107분" not in result  # 사용자가 말한 값은 바꾸지 않는다

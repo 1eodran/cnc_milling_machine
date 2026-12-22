@@ -29,7 +29,7 @@ def erp_db(tmp_path):
 
 
 def test_get_inventory_status(monkeypatch, erp_db):
-    import agents.procurement_agent as m
+    import agents.procurement_tools as m
     monkeypatch.setattr(m, "DB_PATH", erp_db)
     result = m.get_inventory_status_tool.invoke({})
     assert "T001" in result
@@ -38,7 +38,7 @@ def test_get_inventory_status(monkeypatch, erp_db):
 
 
 def test_get_order_history(monkeypatch, erp_db):
-    import agents.procurement_agent as m
+    import agents.procurement_tools as m
     monkeypatch.setattr(m, "DB_PATH", erp_db)
     result = m.get_order_history_tool.invoke({"tool_id": "T001"})
     assert "T001" in result
@@ -46,7 +46,7 @@ def test_get_order_history(monkeypatch, erp_db):
 
 
 def test_predict_depletion(monkeypatch, erp_db):
-    import agents.procurement_agent as m
+    import agents.procurement_tools as m
     monkeypatch.setattr(m, "DB_PATH", erp_db)
     result = m.predict_tool_depletion_tool.invoke({})
     assert "소진" in result
@@ -54,7 +54,7 @@ def test_predict_depletion(monkeypatch, erp_db):
 
 
 def test_recommend_order(monkeypatch, erp_db):
-    import agents.procurement_agent as m
+    import agents.procurement_tools as m
     monkeypatch.setattr(m, "DB_PATH", erp_db)
     result = m.recommend_order_tool.invoke({})
     assert isinstance(result, str)
@@ -62,7 +62,7 @@ def test_recommend_order(monkeypatch, erp_db):
 
 
 def test_order_plan_sorts_by_deadline_and_calculates_quantity(monkeypatch, erp_db):
-    import agents.procurement_agent as m
+    import agents.procurement_tools as m
     monkeypatch.setattr(m, "DB_PATH", erp_db)
     drill, endmill = m.order_plan(date(2026, 1, 10))
 
@@ -80,7 +80,7 @@ def test_order_plan_sorts_by_deadline_and_calculates_quantity(monkeypatch, erp_d
 
 def test_passed_deadline_is_marked():
     from datetime import date
-    from agents.procurement_agent import _deadline_text
+    from agents.procurement_tools import _deadline_text
     today = date(2026, 12, 22)
     assert _deadline_text(date(2026, 12, 16), today) == "주문 마감 12/16 (6일 지남, 바로 주문해야 함)"
     assert _deadline_text(today, today) == "주문 마감 12/22 (오늘)"

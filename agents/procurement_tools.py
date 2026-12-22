@@ -1,21 +1,9 @@
-"""
-구매수요예측 Agent
-
-도구 4개:
-  1. get_inventory_status_tool   — 공구별 재고 현황
-  2. get_order_history_tool      — 주문 이력
-  3. predict_tool_depletion_tool — 소진 예상일
-  4. recommend_order_tool        — 주문 권장
-"""
+"""공구 재고와 주문을 조회하는 도구"""
 from datetime import date, timedelta
 from pathlib import Path
 
-from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
-from langchain_groq import ChatGroq
 from sqlalchemy import create_engine, text
-
-from agents.llm import AGENT_MODEL, ANSWER_RULES
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 DB_PATH  = ROOT_DIR / "data" / "predictive_maintenance.db"
@@ -76,7 +64,7 @@ def _deadline_text(deadline: date, today: date) -> str:
 
 @tool
 def get_inventory_status_tool() -> str:
-    """공구별 현재 재고량, 일평균 소모량, 예상 소진일(일수), 납기일을 조회합니다."""
+    """공구별 재고 수량, 단가(가격), 하루 사용량, 소진까지 남은 일수, 납기를 조회합니다."""
     engine = create_engine(f"sqlite:///{DB_PATH}")
     with engine.connect() as conn:
         rows = conn.execute(text(_LATEST_SQL)).fetchall()
@@ -94,7 +82,7 @@ def get_inventory_status_tool() -> str:
 @tool
 def get_order_history_tool(tool_id: str = "") -> str:
     """
-    과거 주문 이력을 조회합니다.
+    과거에 언제, 몇 개를, 얼마에 주문했는지 조회합니다.
     tool_id: 특정 공구 ID 필터 (빈 문자열이면 전체)
     """
     engine = create_engine(f"sqlite:///{DB_PATH}")
@@ -147,7 +135,7 @@ def predict_tool_depletion_tool() -> str:
 @tool
 def recommend_order_tool() -> str:
     """
-    납기일·소진 예상일 기준으로 지금 주문해야 할 공구 목록과 권장 수량을 반환합니다.
+    지금 주문해야 할 공구와 권장 수량, 총 금액, 주문 마감일을 조회합니다.
     안전재고 기준: 납기일 × 일소모량 × 1.5배
     주문 수량: 30일치 수요 + 안전재고
     """
@@ -174,33 +162,3 @@ def recommend_order_tool() -> str:
 
 TOOLS     = [get_inventory_status_tool, get_order_history_tool,
              predict_tool_depletion_tool, recommend_order_tool]
-_TOOL_MAP = {t.name: t for t in TOOLS}
-
-_SYSTEM_PROMPT = (
-    "당신은 공장 구매 담당자를 돕는 AI입니다. 도구로 재고와 주문 이력을 조회해 언제 얼마나 살지 알려 줍니다.\n"
-    + ANSWER_RULES
-)
-
-
-def run_procurement_agent(user_input: str) -> str:
-    """구매수요예측 에이전트를 실행합니다."""
-    llm = ChatGroq(model=AGENT_MODEL, temperature=0)
-    llm_with_tools = llm.bind_tools(TOOLS)
-    messages = [SystemMessage(content=_SYSTEM_PROMPT), HumanMessage(content=user_input)]
-
-    for _ in range(10):
-        response = llm_with_tools.invoke(messages)
-        messages.append(response)
-        if not response.tool_calls:
-            return response.content
-        for tc in response.tool_calls:
-            result = _TOOL_MAP[tc["name"]].invoke(tc["args"])
-            messages.append(ToolMessage(content=str(result), tool_call_id=tc["id"]))
-
-    return messages[-1].content if messages else ""
-
-
-if __name__ == "__main__":
-    from dotenv import load_dotenv
-    load_dotenv(ROOT_DIR / ".env")
-    print(run_procurement_agent("현재 재고 현황을 분석하고 주문이 필요한 공구를 알려줘."))

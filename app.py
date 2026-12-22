@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pandas as pd
 import requests
-from groq import GroqError
+from groq import GroqError, RateLimitError
 import streamlit as st
 from dotenv import load_dotenv
 from sqlalchemy import create_engine
@@ -21,9 +21,8 @@ ROOT_DIR = Path(__file__).resolve().parent
 load_dotenv(ROOT_DIR / ".env", override=True)  # 켜 둔 채 키를 바꿔도 다음 질문부터 쓴다
 sys.path.insert(0, str(ROOT_DIR))
 
-from agents.failure_agent import run_failure_agent
-from agents.procurement_agent import order_plan, run_procurement_agent
-from agents.router import choose_agent
+from agents.agent import ask
+from agents.procurement_tools import order_plan
 from machine_drawing import machine_html
 from tool_drawing import CHART_DAYS, stock_chart_html, tool_icon_html
 
@@ -228,11 +227,6 @@ def _delete_history_by_date(day: str) -> None:
         pass
 
 
-def _route_agent(query: str):
-    name = choose_agent(query)
-    return name, run_procurement_agent if name == "procurement" else run_failure_agent
-
-
 # ── 탭 구성 ─────────────────────────────────────────────────────────
 st.html(ROOT_DIR / "assets" / "style.css")
 st.html((ROOT_DIR / "assets" / "header.html").read_text(encoding="utf-8"), unsafe_allow_javascript=True)
@@ -406,92 +400,99 @@ with tab2:
 # ════════════════════════════════════════════════════════
 # Tab 3: AI 질의응답 (영구 채팅 이력)
 # ════════════════════════════════════════════════════════
-_AGENT_NAMES = {"failure": "고장 분석", "procurement": "구매 분석"}
 _EXAMPLE_QUESTIONS = [
-    "공구 마모가 210분이면 위험한가요?",
-    "최근 고장 사례 보여줘",
+    "공구 마모가 210분이면 위험해? 엔드밀 10mm 재고도 알려줘",
     "이번 주에 주문해야 할 공구 알려줘",
-    "드릴 8mm 재고 얼마나 남았어?",
+    "가장 많은 고장 원인이 뭐야?",
+    "최근 고장 사례 보여줘",
 ]
 
 
-def _show_message(role: str, content: str, agent: str) -> None:
+_OLD_AGENTS = {"failure", "procurement", "unknown"}  # 담당을 나누던 때 저장한 대화
+
+
+def _show_message(role: str, content: str, sources: str = "") -> None:
     with st.chat_message(role, avatar=":material/person:" if role == "user" else ":material/smart_toy:"):
-        if role == "assistant":
-            st.caption(_AGENT_NAMES.get(agent, agent))
         st.markdown(content)
+        if sources:
+            st.caption(f"확인한 데이터: {sources}")
+
+
+def _set_question(text: str | None = None) -> None:
+    st.session_state.pending_question = text or st.session_state.question
+
+
+def _set_chat(messages: list) -> None:
+    st.session_state.chat_messages = messages
+
+
+def saved_chats() -> None:
+    saved = _load_saved_history()
+    by_date = {}
+    for m in saved:
+        by_date.setdefault((m["created_at"] or "")[:10] or "날짜 미상", []).append(m)
+
+    with st.expander(f"지난 대화 ({len(by_date)}일)" if by_date else "지난 대화"):
+        st.toggle("대화 저장", key="save_history", help="끄면 지금부터 하는 대화는 저장하지 않습니다.")
+        for day, msgs in reversed(by_date.items()):
+            questions = [m["content"] for m in msgs if m["role"] == "user"]
+            more = f" 외 {len(questions) - 1}개" if len(questions) > 1 else ""
+            with st.container(horizontal=True, vertical_alignment="center"):
+                st.markdown(f"**{day}** {questions[0] if questions else ''}{more}")
+                st.button("불러오기", key=f"resume_{day}", on_click=_set_chat, args=([
+                    {"role": m["role"], "content": m["content"], "sources": "" if m["agent"] in _OLD_AGENTS else m["agent"]}
+                    for m in msgs],))
+                st.button("삭제", key=f"del_{day}", on_click=_delete_history_by_date, args=(day,))
+        if len(by_date) > 1:
+            st.button("전체 삭제", key="del_all", on_click=_delete_all_history)
 
 
 @st.fragment  # 답을 기다리는 동안 다른 탭은 그대로 둔다
 def ai_tab() -> None:
     messages = st.session_state.setdefault("chat_messages", [])
     st.session_state.setdefault("save_history", True)
+    question = st.session_state.pop("pending_question", None)
     has_key = bool(os.getenv("GROQ_API_KEY"))
 
     if not has_key:
         st.info("AI 답변에는 Groq API 키가 필요합니다. `.env` 파일에 `GROQ_API_KEY`를 넣고 "
                 "새로고침하세요. 다른 탭은 키 없이도 쓸 수 있습니다.")
 
+    if messages or question:
+        with st.container(horizontal=True, horizontal_alignment="right"):
+            st.button("새 대화", icon=":material/add:", on_click=_set_chat, args=([],))
+    else:
+        st.html('<div class="ask">설비와 공구에 대해 물어보세요</div>')
+
     chat = st.container()
-    st.html('<div class="section">이렇게 물어보세요</div>')
-    question = None
-    with st.container(horizontal=True):
-        for example in _EXAMPLE_QUESTIONS:
-            if st.button(example, disabled=not has_key):
-                question = example
-    question = st.chat_input("질문을 입력하세요", disabled=not has_key) or question
+    st.chat_input("질문을 입력하세요", key="question", on_submit=_set_question, disabled=not has_key)
+    if not (messages or question):
+        with st.container(horizontal=True):
+            for example in _EXAMPLE_QUESTIONS:
+                st.button(example, on_click=_set_question, args=(example,), disabled=not has_key)
 
     with chat:
         for msg in messages:
-            _show_message(msg["role"], msg["content"], msg.get("agent", ""))
+            _show_message(**msg)
         if question:
-            _show_message("user", question, "")
-            messages.append({"role": "user", "content": question, "agent": ""})
+            _show_message("user", question)
             try:
                 with st.spinner("데이터를 조회하고 있습니다"):
-                    agent_name, agent_fn = _route_agent(question)
-                    answer = agent_fn(question)
+                    answer, used = ask(question, messages)
+            except RateLimitError:
+                st.error("무료 사용 한도를 다 썼습니다. 1분 뒤에도 안 되면 오늘 한도(모델마다 100번)를 넘은 것입니다.")
             except GroqError as e:
-                st.error(f"Groq에서 답을 받지 못했습니다. 키와 사용 한도를 확인하세요. ({type(e).__name__})")
+                st.error(f"Groq에서 답을 받지 못했습니다. 키와 인터넷 연결을 확인하세요. ({type(e).__name__})")
             else:
-                _show_message("assistant", answer, agent_name)
-                messages.append({"role": "assistant", "content": answer, "agent": agent_name})
+                sources = ", ".join(used)
+                _show_message("assistant", answer, sources)
+                messages += [{"role": "user", "content": question, "sources": ""},
+                             {"role": "assistant", "content": answer, "sources": sources}]
                 if st.session_state.save_history:
-                    _save_chat_message("user", question, "unknown")
-                    _save_chat_message("assistant", answer, agent_name)
+                    _save_chat_message("user", question, "")
+                    _save_chat_message("assistant", answer, sources)
 
-    st.html('<div class="section">저장된 대화</div>')
-    st.toggle("대화 내용 저장", key="save_history",
-              help="켜면 대화 내용이 DB에 저장됩니다. 새로고침하면 항상 새 채팅으로 시작합니다.")
-    saved = _load_saved_history()
-    with st.expander(f"저장된 대화 보기 ({len(saved)}건)"):
-        if not saved:
-            st.html('<p class="note">저장된 대화가 없습니다.</p>')
-            return
-        by_date = {}
-        for m in saved:
-            by_date.setdefault((m["created_at"] or "")[:10] or "날짜 미상", []).append(m)
-
-        for day, msgs in reversed(by_date.items()):
-            with st.container(horizontal=True, vertical_alignment="center"):
-                st.markdown(f"**{day}** ({len(msgs)}건)")
-                if st.button("이어서 대화", key=f"resume_{day}",
-                             help="이 날짜의 대화를 채팅창으로 불러와 이어서 대화합니다."):
-                    st.session_state.chat_messages = [
-                        {"role": m["role"], "content": m["content"], "agent": m.get("agent", "")}
-                        for m in msgs
-                    ]
-                    st.rerun(scope="fragment")
-                if st.button("삭제", key=f"del_{day}"):
-                    _delete_history_by_date(day)
-                    st.rerun(scope="fragment")
-            for m in msgs:
-                who = "사용자" if m["role"] == "user" else _AGENT_NAMES.get(m["agent"], "AI")
-                st.markdown(f"**{who}** `{(m['created_at'] or '')[11:16]}` {m['content']}")
-            st.divider()
-        if st.button("전체 삭제", key="del_all"):
-            _delete_all_history()
-            st.rerun(scope="fragment")
+    saved_chats()
 
 
 with tab3:
