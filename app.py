@@ -447,9 +447,9 @@ def ai_tab() -> None:
         if question:
             _show_message("user", question, "")
             messages.append({"role": "user", "content": question, "agent": ""})
-            agent_name, agent_fn = _route_agent(question)
             try:
                 with st.spinner("데이터를 조회하고 있습니다"):
+                    agent_name, agent_fn = _route_agent(question)
                     answer = agent_fn(question)
             except GroqError as e:
                 st.error(f"Groq에서 답을 받지 못했습니다. 키와 사용 한도를 확인하세요. ({type(e).__name__})")

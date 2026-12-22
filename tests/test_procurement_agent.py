@@ -76,3 +76,12 @@ def test_order_plan_sorts_by_deadline_and_calculates_quantity(monkeypatch, erp_d
     # 엔드밀: 45 / 3.2 = 14일치, 납기 7일 → 7일 남음
     assert (endmill["tool_id"], endmill["days_left"]) == ("T001", 14)
     assert (endmill["order_deadline"], endmill["urgency"]) == (date(2026, 1, 17), "주의")
+
+
+def test_passed_deadline_is_marked():
+    from datetime import date
+    from agents.procurement_agent import _deadline_text
+    today = date(2026, 12, 22)
+    assert _deadline_text(date(2026, 12, 16), today) == "주문 마감 12/16 (6일 지남, 바로 주문해야 함)"
+    assert _deadline_text(today, today) == "주문 마감 12/22 (오늘)"
+    assert _deadline_text(date(2026, 12, 27), today) == "주문 마감 12/27"

@@ -15,6 +15,8 @@ from langchain_core.tools import tool
 from langchain_groq import ChatGroq
 from sqlalchemy import create_engine, text
 
+from agents.llm import AGENT_MODEL, ANSWER_RULES
+
 ROOT_DIR = Path(__file__).resolve().parents[1]
 DB_PATH  = ROOT_DIR / "data" / "predictive_maintenance.db"
 
@@ -62,6 +64,14 @@ def order_plan(today: date, cover_days: int = 30) -> list[dict]:
             "order_cost": qty * r["unit_price"],
         })
     return sorted(plan, key=lambda p: p["order_deadline"])
+
+
+def _deadline_text(deadline: date, today: date) -> str:
+    late = (today - deadline).days
+    text_ = f"주문 마감 {deadline.strftime('%m/%d')}"
+    if late > 0:
+        return f"{text_} ({late}일 지남, 바로 주문해야 함)"
+    return f"{text_} (오늘)" if late == 0 else text_
 
 
 @tool
@@ -123,12 +133,13 @@ def predict_tool_depletion_tool() -> str:
     현재 재고와 일소모량으로 각 공구의 소진 예상일을 계산합니다.
     납기일을 고려한 주문 마감일도 포함합니다.
     """
+    today = date.today()
     lines = ["재고 소진 예측:"]
-    for p in order_plan(date.today()):
+    for p in order_plan(today):
         lines.append(
             f"  {p['tool_id']} {p['tool_name']}: {p['days_left']}일 후 소진 "
             f"({p['depletion_date'].strftime('%m/%d')}) | "
-            f"주문 마감 {p['order_deadline'].strftime('%m/%d')} [{p['urgency']}]"
+            f"{_deadline_text(p['order_deadline'], today)} [{p['urgency']}]"
         )
     return "\n".join(lines)
 
@@ -140,13 +151,14 @@ def recommend_order_tool() -> str:
     안전재고 기준: 납기일 × 일소모량 × 1.5배
     주문 수량: 30일치 수요 + 안전재고
     """
+    today = date.today()
     urgent, safe = [], []
-    for p in order_plan(date.today()):
+    for p in order_plan(today):
         if p["urgency"] == "정상":
             safe.append(f"  {p['tool_id']} {p['tool_name']}: 여유 있음 ({p['days_left']}일 후 소진)")
         else:
             urgent.append(f"  {p['tool_id']} {p['tool_name']}: {p['order_qty']}개 "
-                          f"(총 {p['order_cost']:,}원) — 마감 {p['order_deadline'].strftime('%m/%d')}")
+                          f"(총 {p['order_cost']:,}원) — {_deadline_text(p['order_deadline'], today)}")
 
     lines = ["주문 권장:"]
     if urgent:
@@ -165,15 +177,14 @@ TOOLS     = [get_inventory_status_tool, get_order_history_tool,
 _TOOL_MAP = {t.name: t for t in TOOLS}
 
 _SYSTEM_PROMPT = (
-    "당신은 제조 공장 구매 담당 AI입니다. "
-    "공구 재고 현황, 주문 이력, 소진 예측 도구를 적극 활용하여 "
-    "최적 구매 시점과 수량을 권장합니다. 반드시 한국어로 답변합니다."
+    "당신은 공장 구매 담당자를 돕는 AI입니다. 도구로 재고와 주문 이력을 조회해 언제 얼마나 살지 알려 줍니다.\n"
+    + ANSWER_RULES
 )
 
 
 def run_procurement_agent(user_input: str) -> str:
     """구매수요예측 에이전트를 실행합니다."""
-    llm = ChatGroq(model="llama-3.3-70b-versatile", temperature=0)
+    llm = ChatGroq(model=AGENT_MODEL, temperature=0)
     llm_with_tools = llm.bind_tools(TOOLS)
     messages = [SystemMessage(content=_SYSTEM_PROMPT), HumanMessage(content=user_input)]
 

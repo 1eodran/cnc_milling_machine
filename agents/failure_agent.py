@@ -18,23 +18,35 @@ from langchain_core.tools import tool
 from langchain_groq import ChatGroq
 from sqlalchemy import create_engine, text
 
+from agents.llm import AGENT_MODEL, ANSWER_RULES
 from models.predictor import TYPE_CODE_MAP, predict_failure
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 DB_PATH = ROOT_DIR / "data" / "predictive_maintenance.db"
 
 
+# 질문에 없는 값은 정상 기록 9,661건의 평균으로 채운다
+_NORMAL_AVERAGE = {
+    "air_temperature": ("공기 온도", 300.0, "K"),
+    "process_temperature": ("공정 온도", 310.0, "K"),
+    "rotational_speed": ("회전속도", 1540, "RPM"),
+    "torque": ("토크", 39.6, "Nm"),
+    "tool_wear": ("공구 마모", 107, "분"),
+}
+
+
 @tool
 def predict_failure_tool(
-    air_temperature: float,
-    process_temperature: float,
-    rotational_speed: float,
-    torque: float,
-    tool_wear: float,
+    air_temperature: float | None = None,
+    process_temperature: float | None = None,
+    rotational_speed: float | None = None,
+    torque: float | None = None,
+    tool_wear: float | None = None,
     machine_type: str = "M",
 ) -> str:
     """
     센서 값으로 설비 고장 확률을 예측합니다.
+    사용자가 말한 값만 넣으세요. 말하지 않은 값은 비워 두면 정상 설비의 평균으로 계산합니다.
     파라미터:
       - air_temperature      : 공기 온도 (K),    예: 298.1
       - process_temperature  : 공정 온도 (K),    예: 308.6
@@ -43,11 +55,15 @@ def predict_failure_tool(
       - tool_wear            : 공구 마모 (분),    예: 100
       - machine_type         : 제품 등급 'L'/'M'/'H' (기본값: 'M')
     """
+    given = {
+        "air_temperature": air_temperature, "process_temperature": process_temperature,
+        "rotational_speed": rotational_speed, "torque": torque, "tool_wear": tool_wear,
+    }
+    sensor = {k: _NORMAL_AVERAGE[k][1] if v is None else v for k, v in given.items()}
     machine_type = machine_type.upper()
-    result = predict_failure(
-        air_temperature, process_temperature, rotational_speed, torque, tool_wear,
-        machine_type if machine_type in TYPE_CODE_MAP else "M",
-    )
+    if machine_type not in TYPE_CODE_MAP:
+        machine_type = "M"
+    result = predict_failure(**sensor, machine_type=machine_type)
 
     lines = [
         f"고장 확률  : {result['failure_probability'] * 100:.1f}%",
@@ -57,6 +73,10 @@ def predict_failure_tool(
     if result["causes"]:
         lines.append("위험 요인  :")
         lines.extend(f"  - {c}" for c in result["causes"])
+    assumed = [f"{name} {value:g}{unit}" for k, (name, value, unit) in _NORMAL_AVERAGE.items() if given[k] is None]
+    if assumed:
+        lines.append(f"대신 넣은 값 (정상 설비 평균): {', '.join(assumed)}")
+    lines.append(f"제품 등급  : {machine_type}")
 
     return "\n".join(lines)
 
@@ -124,11 +144,11 @@ def get_failure_history_tool(limit: int = 5) -> str:
         rows = conn.execute(query, {"limit": limit}).fetchall()
 
     type_map = {
-        0: "공구마모고장(TWF)",
-        1: "방열불량고장(HDF)",
-        2: "출력부족고장(PWF)",
-        3: "과부하고장(OSF)",
-        4: "랜덤고장(RNF)",
+        0: "공구 마모",
+        1: "방열 불량",
+        2: "출력 이상",
+        3: "과부하",
+        4: "우연한 고장",
     }
 
     lines = [f"고장 사례 {len(rows)}건:"]
@@ -146,7 +166,7 @@ def get_failure_history_tool(limit: int = 5) -> str:
 @tool
 def get_failure_type_stats_tool() -> str:
     """
-    전체 데이터에서 고장 유형별(공구마모/방열불량/출력부족/과부하/랜덤) 통계를 조회합니다.
+    전체 데이터에서 고장 유형별(공구 마모/방열 불량/출력 이상/과부하/우연한 고장) 통계를 조회합니다.
     """
     engine = create_engine(f"sqlite:///{DB_PATH}")
     query = """
@@ -158,17 +178,18 @@ def get_failure_type_stats_tool() -> str:
             SUM(rnf)             as rnf,
             SUM(machine_failure) as total_fail
         FROM predictive_maintenance
+        WHERE machine_failure = 1
     """
     with engine.connect() as conn:
         row = conn.execute(text(query)).fetchone()
 
     total = row[5] or 1
     labels = [
-        ("공구마모고장 (TWF)", row[0]),
-        ("방열불량고장 (HDF)", row[1]),
-        ("출력부족고장 (PWF)", row[2]),
-        ("과부하고장   (OSF)", row[3]),
-        ("랜덤고장     (RNF)", row[4]),
+        ("공구 마모", row[0]),
+        ("방열 불량", row[1]),
+        ("출력 이상", row[2]),
+        ("과부하", row[3]),
+        ("우연한 고장", row[4]),
     ]
     lines = [f"총 고장 {total}건 - 유형별 분포:"]
     for name, cnt in labels:
@@ -253,16 +274,14 @@ TOOLS = [
 _TOOL_MAP = {t.name: t for t in TOOLS}
 
 _SYSTEM_PROMPT = (
-    "당신은 공장 설비 전문가 AI입니다. "
-    "주어진 도구를 적극적으로 활용해 설비 상태를 종합 분석하고 "
-    "고장 위험을 평가합니다. 반드시 한국어로 답변합니다. "
-    "분석 시 고장 확률, 위험 등급, 원인 추정, 권장 조치를 포함하세요."
+    "당신은 공장 설비 담당자를 돕는 AI입니다. 도구로 데이터를 조회해 고장 위험과 이력을 알려 줍니다.\n"
+    + ANSWER_RULES
 )
 
 
 def run_failure_agent(user_input: str) -> str:
     """설비 고장 분석 에이전트를 실행합니다."""
-    llm = ChatGroq(model="llama-3.3-70b-versatile", temperature=0)
+    llm = ChatGroq(model=AGENT_MODEL, temperature=0)
     llm_with_tools = llm.bind_tools(TOOLS)
 
     messages = [
