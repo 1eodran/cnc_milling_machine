@@ -4,13 +4,16 @@ requests
 pydantic
 python-dotenv
 jupyter
-scikit-learn
+scikit-learn==1.9.0  # failure_model.pkl을 만든 버전. 버전이 다르면 학습 결과가 달라짐
 joblib
 langchain>=0.1.0
 langchain-groq
 langchain-core
 langchain-community
 streamlit
+fastapi
+uvicorn
+httpx2
 plotly
 Pillow
 pytest
