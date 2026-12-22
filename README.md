@@ -60,7 +60,7 @@
 ```
 센서 CSV + 합성 ERP/MES CSV → ETL → SQLite → 공구 주문 · 설비 현황 탭
 센서 입력 → Streamlit → FastAPI (/predict, /suggest) → RandomForest + 판정 규칙 → 고장 예측 탭
-질문 → AI Agent (도구 10개) → SQLite · 고장 예측 모델 → AI 질의응답 탭
+질문 → AI Agent (도구 11개) → SQLite · 고장 예측 모델 → AI 질의응답 탭
 ```
 
 같은 계산을 두 곳에서 하면 화면과 AI의 답이 어긋날 수 있어 한 곳에 모았습니다. 고장 판정은 `models/predictor.py`를 API와 AI가, 주문 계산은 `order_plan()`을 공구 주문 탭과 AI가 함께 씁니다.
@@ -96,7 +96,7 @@
 
 ## AI Agent
 
-AI 하나가 도구 10개 중 질문에 필요한 것을 골라 데이터를 조회하고 답합니다(`agents/agent.py`). 최근 대화 3쌍을 함께 보내 이어 묻기에 답하고, 첫 모델이 사용 한도를 넘거나 없어지면 예비 모델이 답합니다.
+AI 하나가 도구 11개 중 질문에 필요한 것을 골라 데이터를 조회하고 답합니다(`agents/agent.py`). 최근 대화 3쌍을 함께 보내 이어 묻기에 답하고, 첫 모델이 사용 한도를 넘거나 없어지면 예비 모델이 답합니다.
 
 | 도구 | 역할 |
 |---|---|
@@ -106,6 +106,7 @@ AI 하나가 도구 10개 중 질문에 필요한 것을 골라 데이터를 조
 | `get_failure_type_stats_tool` | 고장 원인별 건수 |
 | `get_defect_history_tool` | 최근 불량 이력 |
 | `get_defect_type_breakdown_tool` | 불량 유형별, 설비별 건수 |
+| `get_machine_parts_tool` | 기계 부품과 하는 일, 부품별 관련 고장 |
 | `get_inventory_status_tool` | 공구별 재고, 단가, 소진까지 남은 일수, 납기 |
 | `get_order_history_tool` | 주문 이력 |
 | `predict_tool_depletion_tool` | 소진 예상일과 주문 마감일 |
@@ -192,7 +193,7 @@ AI 하나가 도구 10개 중 질문에 필요한 것을 골라 데이터를 조
 - 고장 예측을 화면에서 분리해 다른 프로그램도 호출할 수 있는 API로 제공
 - 과부하 고장 판정: 98건 중 0건 → 98건
 - 처음 보는 질문에 맞는 데이터를 고르는 비율: 12개 중 6개 → 11개
-- main에 올리거나 PR을 열 때마다 pytest 54개를 GitHub Actions에서 자동 실행
+- main에 올리거나 PR을 열 때마다 pytest 55개를 GitHub Actions에서 자동 실행
 
 ## 한계
 
@@ -222,7 +223,7 @@ cnc_milling_machine/
 ├── chat_store.py            # AI 대화 저장과 불러오기
 ├── agents/
 │   ├── agent.py             # 질문에 답하는 AI Agent
-│   ├── failure_tools.py     # 고장·불량 조회 도구 6개
+│   ├── failure_tools.py     # 고장·불량·부품 조회 도구 7개
 │   └── procurement_tools.py # 재고·주문 조회 도구 4개
 ├── models/
 │   ├── train_model.py       # 모델 학습 스크립트

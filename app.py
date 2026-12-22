@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT_DIR))
 import chat_store
 from agents.agent import ask
 from agents.procurement_tools import order_plan
-from machine_drawing import machine_html
+from machine_drawing import CAUSES, FAIL_PARTS, machine_html
 from tool_drawing import CHART_DAYS, stock_chart_html, tool_icon_html
 
 # ── 페이지 설정 ──────────────────────────────────────────────────────
@@ -57,17 +57,9 @@ def _risk_class(prob: float) -> str:
 
 
 # ── 고장 예측 결과 화면 ─────────────────────────────────────────────
-_FAIL_MAP = {
-    "TWF": ["스핀들", "공구"],
-    "HDF": ["냉각계통"],
-    "PWF": ["모터"],
-    "OSF": ["스핀들", "테이블"],
-}
-
-
 def result_html(prediction: dict) -> str:
     prob = prediction["failure_probability"]
-    risky = {part for ft in prediction["failure_types"] for part in _FAIL_MAP[ft]}
+    risky = {part for ft in prediction["failure_types"] for part in FAIL_PARTS[ft]}
     causes = "".join(f"<li>{escape(c)}</li>" for c in prediction["causes"])
     ticks = "".join(f'<span style="left:{p}%">{t}</span>'
                     for p, t in [(30, "주의 30"), (60, "경고 60"), (80, "위험 80")])
@@ -115,15 +107,7 @@ def suggestions_html(options: list, sensor: dict) -> str:
     return f'<div class="options">{rows}</div>'
 
 
-# ── 설비 현황 히트맵 ─────────────────────────────────────────────────
-_CAUSES = {
-    "twf": ("공구 마모", "공구를 약 200분 넘게 썼을 때"),
-    "hdf": ("방열 불량", "온도 차이가 작고 회전이 느릴 때"),
-    "pwf": ("출력 이상", "출력이 3,500~9,000W를 벗어날 때"),
-    "osf": ("과부하", "많이 닳은 공구에 큰 토크가 걸릴 때"),
-}
-
-
+# ── 설비 현황 화면 ──────────────────────────────────────────────────
 def _bar_html(share: float, strong: bool = False) -> str:
     return f'<div class="track{" strong" if strong else ""}"><b style="width:{share:.1%}"></b></div>'
 
@@ -131,25 +115,25 @@ def _bar_html(share: float, strong: bool = False) -> str:
 def status_html(df: pd.DataFrame) -> str:
     """가장 많은 고장 원인을 크게, 그 아래에 원인별 건수를 보여 준다."""
     failed = df[df["machine_failure"] == 1]
-    counts = failed[list(_CAUSES)].sum().sort_values(ascending=False)
+    counts = failed[list(CAUSES)].sum().sort_values(ascending=False)
     top = counts.index[0]
     rows = "".join(f'''
 <div>
-  <div class="what">{_CAUSES[c][0]}<small>{_CAUSES[c][1]}</small></div>
+  <div class="what">{CAUSES[c][0]}<small>{CAUSES[c][1]}</small></div>
   {_bar_html(n / counts.iloc[0], c == top)}
-  <div class="to"><span class="num">{n}건</span><small>{", ".join(_FAIL_MAP[c.upper()])}</small></div>
+  <div class="to"><span class="num">{n}건</span><small>{", ".join(FAIL_PARTS[c.upper()])}</small></div>
 </div>''' for c, n in counts.items())
-    others = int((failed[list(_CAUSES)].sum(axis=1) == 0).sum())
-    overlap = int((failed[list(_CAUSES)].sum(axis=1) > 1).sum())
+    others = int((failed[list(CAUSES)].sum(axis=1) == 0).sum())
+    overlap = int((failed[list(CAUSES)].sum(axis=1) > 1).sum())
     return f'''
 <div class="result warning">
   <div class="top">
     <div class="words">
       <div class="level"><i></i>가장 많은 고장 원인</div>
-      <div class="action">{_CAUSES[top][0]} {counts.iloc[0]}건</div>
+      <div class="action">{CAUSES[top][0]} {counts.iloc[0]}건</div>
       <div class="note">기록 {len(df):,}건 중 고장 {len(failed):,}건 ({len(failed) / len(df):.1%})</div>
     </div>
-    {machine_html(set(_FAIL_MAP[top.upper()]), "warning")}
+    {machine_html(set(FAIL_PARTS[top.upper()]), "warning")}
   </div>
 </div>
 <div class="section">고장 원인</div>
@@ -465,7 +449,7 @@ with tab4:
         st.html('<div class="section">고장 사례</div>')
         cases = df[df["machine_failure"] == 1].tail(10).iloc[::-1]
         st.dataframe(pd.DataFrame({
-            "원인": [", ".join(name for c, (name, _) in _CAUSES.items() if row[c]) or "원인 없음"
+            "원인": [", ".join(name for c, (name, _) in CAUSES.items() if row[c]) or "원인 없음"
                     for _, row in cases.iterrows()],
             "제품 등급": cases["type"].values,
             "토크 (Nm)": cases["torque"].values,

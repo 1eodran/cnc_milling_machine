@@ -14,6 +14,20 @@ PARTS = {
     "냉각계통": (82, 43, "절삭유를 뿌려 열을 식힙니다"),
 }
 
+# 고장 원인과 생기는 때, 관련 부품. 화면과 AI가 함께 쓴다
+CAUSES = {
+    "twf": ("공구 마모", "공구를 약 200분 넘게 썼을 때"),
+    "hdf": ("방열 불량", "온도 차이가 작고 회전이 느릴 때"),
+    "pwf": ("출력 이상", "출력이 3,500~9,000W를 벗어날 때"),
+    "osf": ("과부하", "많이 닳은 공구에 큰 토크가 걸릴 때"),
+}
+FAIL_PARTS = {
+    "TWF": ["스핀들", "공구"],
+    "HDF": ["냉각계통"],
+    "PWF": ["모터"],
+    "OSF": ["스핀들", "테이블"],
+}
+
 
 def _svg(risky: set, risk: str) -> str:
     c = {name: RISK_COLORS[risk] if name in risky else _STEEL for name in PARTS}

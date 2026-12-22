@@ -5,6 +5,7 @@ from pathlib import Path
 from langchain_core.tools import tool
 from sqlalchemy import create_engine, text
 
+from machine_drawing import CAUSES, FAIL_PARTS, PARTS
 from models.predictor import TYPE_CODE_MAP, predict_failure
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
@@ -259,6 +260,18 @@ def get_defect_type_breakdown_tool() -> str:
     return "\n".join(lines)
 
 
+@tool
+def get_machine_parts_tool() -> str:
+    """이 CNC 밀링 머신의 부품 종류와 하는 일, 부품마다 관련된 고장 원인, 제품 등급의 뜻을 조회합니다.
+    기계 구조나 부품 설명을 물으면 이 도구를 씁니다. 재고로 사 두는 공구는 재고 도구를 씁니다."""
+    lines = [f"부품 {len(PARTS)}종:"]
+    for name, (_, _, role) in PARTS.items():
+        related = [f"{cause}({when})" for code, (cause, when) in CAUSES.items() if name in FAIL_PARTS[code.upper()]]
+        lines.append(f"  {name}: {role} | 관련 고장: {', '.join(related)}")
+    lines.append("제품 등급: 깎는 제품의 품질. L 낮음, M 보통, H 높음")
+    return "\n".join(lines)
+
+
 TOOLS = [
     predict_failure_tool,
     get_sensor_thresholds_tool,
@@ -266,4 +279,5 @@ TOOLS = [
     get_failure_type_stats_tool,
     get_defect_history_tool,
     get_defect_type_breakdown_tool,
+    get_machine_parts_tool,
 ]
