@@ -52,7 +52,17 @@
 .options .what small { display: block; font-weight: 400; color: var(--sub); }
 .options .to { text-align: right; }
 .options .to small { display: block; color: var(--sub); }
-@media (max-width: 640px) { .options > div { grid-template-columns: minmax(0, 1fr) 6.5rem; } .options .track { display: none; } }
+
+/* 공구 주문 */
+.result .cost { font-size: 0.875rem; text-align: right; }
+.result .cost .num { font-size: 1.6rem; }
+.options.orders > div { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.4fr) 6rem 7rem; }
+.options.orders > .head { padding: 0.4rem 0; font-size: 0.8rem; color: var(--sub); }
+.orders small { color: var(--sub); }
+.orders .stock small { display: block; margin-top: 0.3rem; }
+.orders .track s { position: absolute; inset: 0 auto 0 0; width: 2px; background: currentColor; }
+@media (max-width: 640px) { .options.orders > div { grid-template-columns: minmax(0, 1fr) 6.5rem; gap: 0.5rem 1rem; } .options.orders > .head { display: none; } .orders .stock, .orders .to:last-child { order: 1; } .result .cost { text-align: left; } }
+@media (max-width: 640px) { .options > div { grid-template-columns: minmax(0, 1fr) 6.5rem; } .options:not(.orders) .track { display: none; } }
 @media (prefers-reduced-motion: reduce) { .stButton button:active { transform: none; } }
 
 /* 제목 줄과 다크 모드 스위치 */

@@ -31,6 +31,38 @@ _LATEST_SQL = """
 """
 
 
+def order_plan(today: date) -> list[dict]:
+    """공구별 주문 마감일과 권장 수량을 급한 순서로 계산합니다. 화면과 Agent가 함께 씁니다."""
+    engine = create_engine(f"sqlite:///{DB_PATH}")
+    with engine.connect() as conn:
+        rows = conn.execute(text(_LATEST_SQL)).mappings().fetchall()
+
+    plan = []
+    for r in rows:
+        usage, lead = r["avg_daily_usage"], r["lead_time_days"]
+        if usage <= 0:
+            continue
+        days_left = int(r["stock_qty"] / usage)  # 온전히 쓸 수 있는 날만 센다
+        deadline = today + timedelta(days=days_left - lead)
+        if deadline <= today:
+            urgency = "긴급"
+        elif deadline <= today + timedelta(days=7):
+            urgency = "주의"
+        else:
+            urgency = "정상"
+        qty = int(usage * 30 + lead * usage * 1.5)  # 30일 사용량 + 안전재고
+        plan.append({
+            **r,
+            "days_left": days_left,
+            "depletion_date": today + timedelta(days=days_left),
+            "order_deadline": deadline,
+            "urgency": urgency,
+            "order_qty": qty,
+            "order_cost": qty * r["unit_price"],
+        })
+    return sorted(plan, key=lambda p: p["order_deadline"])
+
+
 @tool
 def get_inventory_status_tool() -> str:
     """공구별 현재 재고량, 일평균 소모량, 예상 소진일(일수), 납기일을 조회합니다."""
@@ -40,7 +72,7 @@ def get_inventory_status_tool() -> str:
 
     lines = ["공구별 재고 현황:"]
     for r in rows:
-        days_left = round(r[2] / r[3]) if r[3] > 0 else 999
+        days_left = int(r[2] / r[3]) if r[3] > 0 else 999
         lines.append(
             f"  {r[0]} {r[1]}: 재고 {r[2]}개 | 일소모 {r[3]}개 | "
             f"소진까지 {days_left}일 | 납기 {r[4]}일 | 단가 {r[5]:,}원"
@@ -90,28 +122,12 @@ def predict_tool_depletion_tool() -> str:
     현재 재고와 일소모량으로 각 공구의 소진 예상일을 계산합니다.
     납기일을 고려한 주문 마감일도 포함합니다.
     """
-    engine = create_engine(f"sqlite:///{DB_PATH}")
-    with engine.connect() as conn:
-        rows = conn.execute(text(_LATEST_SQL)).fetchall()
-
-    today = date.today()
     lines = ["재고 소진 예측:"]
-    for r in rows:
-        if r[3] <= 0:
-            continue
-        days_left       = r[2] / r[3]
-        depletion_date  = today + timedelta(days=days_left)
-        order_deadline  = depletion_date - timedelta(days=r[4])
-        if order_deadline <= today:
-            urgency = "긴급"
-        elif order_deadline <= today + timedelta(days=7):
-            urgency = "주의"
-        else:
-            urgency = "정상"
+    for p in order_plan(date.today()):
         lines.append(
-            f"  {r[0]} {r[1]}: {round(days_left)}일 후 소진 "
-            f"({depletion_date.strftime('%m/%d')}) | "
-            f"주문 마감 {order_deadline.strftime('%m/%d')} [{urgency}]"
+            f"  {p['tool_id']} {p['tool_name']}: {p['days_left']}일 후 소진 "
+            f"({p['depletion_date'].strftime('%m/%d')}) | "
+            f"주문 마감 {p['order_deadline'].strftime('%m/%d')} [{p['urgency']}]"
         )
     return "\n".join(lines)
 
@@ -123,28 +139,13 @@ def recommend_order_tool() -> str:
     안전재고 기준: 납기일 × 일소모량 × 1.5배
     주문 수량: 30일치 수요 + 안전재고
     """
-    engine = create_engine(f"sqlite:///{DB_PATH}")
-    with engine.connect() as conn:
-        rows = conn.execute(text(_LATEST_SQL)).fetchall()
-
-    today = date.today()
     urgent, safe = [], []
-
-    for r in rows:
-        if r[3] <= 0:
-            continue
-        days_left      = r[2] / r[3]
-        order_deadline = today + timedelta(days=days_left - r[4])
-        safety_stock   = r[4] * r[3] * 1.5
-        recommended    = int(r[3] * 30 + safety_stock)
-        total_cost     = recommended * r[5]
-
-        line = (f"  {r[0]} {r[1]}: {recommended}개 "
-                f"(총 {total_cost:,}원) — 마감 {order_deadline.strftime('%m/%d')}")
-        if order_deadline <= today + timedelta(days=7):
-            urgent.append(line)
+    for p in order_plan(date.today()):
+        if p["urgency"] == "정상":
+            safe.append(f"  {p['tool_id']} {p['tool_name']}: 여유 있음 ({p['days_left']}일 후 소진)")
         else:
-            safe.append(f"  {r[0]} {r[1]}: 여유 있음 ({round(days_left)}일 후 소진)")
+            urgent.append(f"  {p['tool_id']} {p['tool_name']}: {p['order_qty']}개 "
+                          f"(총 {p['order_cost']:,}원) — 마감 {p['order_deadline'].strftime('%m/%d')}")
 
     lines = ["주문 권장:"]
     if urgent:

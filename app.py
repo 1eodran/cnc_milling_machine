@@ -6,6 +6,7 @@ CNC 밀링 머신 - 설비 고장 예측 & 구매수요 예측 AI Agent 대시�
 import os
 import sqlite3
 import sys
+from datetime import date
 from html import escape
 from pathlib import Path
 
@@ -22,7 +23,7 @@ load_dotenv(ROOT_DIR / ".env", override=True)  # 켜 둔 채 키를 바꿔도 �
 sys.path.insert(0, str(ROOT_DIR))
 
 from agents.failure_agent import run_failure_agent
-from agents.procurement_agent import run_procurement_agent
+from agents.procurement_agent import order_plan, run_procurement_agent
 from agents.router import choose_agent
 from machine_drawing import machine_html
 
@@ -251,6 +252,64 @@ tab1, tab2, tab3, tab4 = st.tabs(
 # ════════════════════════════════════════════════════════
 # Tab 1: 고장 예측 (값을 바꾸면 바로 다시 계산)
 # ════════════════════════════════════════════════════════
+# ── 공구 주문 화면 ──────────────────────────────────────────────────
+_ORDER_CLASS = {"긴급": "critical", "주의": "caution", "정상": "normal"}
+
+
+def order_summary_html(plan: list) -> str:
+    """오늘(없으면 이번 주) 주문할 공구를 가장 크게 보여 준다."""
+    urgent = [p for p in plan if p["urgency"] == "긴급"]
+    soon = [p for p in plan if p["urgency"] == "주의"]
+    if urgent:
+        risk, level, action, items = "critical", "주문 마감", f"오늘 {len(urgent)}종을 주문하세요", urgent
+    elif soon:
+        risk, level, action, items = "caution", "이번 주 마감", f"이번 주에 {len(soon)}종을 주문하세요", soon
+    else:
+        risk, level, action, items = "normal", "여유", "지금 주문할 공구가 없습니다", []
+
+    lines = ""
+    for p in items:
+        gap = p["lead_time_days"] - p["days_left"]
+        if gap > 0:
+            why = f"오늘 주문해도 약 {gap}일 동안 재고가 없습니다"
+        elif gap == 0:
+            why = "오늘 주문하면 재고가 떨어질 때 맞춰 도착합니다"
+        else:
+            why = f"{p['order_deadline']:%m/%d}까지 주문하면 됩니다"
+        lines += f"<li><b>{escape(p['tool_name'])} {p['order_qty']:,}개</b> {why}</li>"
+    total = sum(p["order_cost"] for p in items)
+    cost = f'<div class="cost">예상 금액<div class="num">{total:,}원</div></div>' if items else ""
+    return f'''
+<div class="result {risk}">
+  <div class="top">
+    <div class="words">
+      <div class="level"><i></i>{level}</div>
+      <div class="action">{action}</div>
+      {f"<ul>{lines}</ul>" if lines else ""}
+    </div>
+    {cost}
+  </div>
+</div>'''
+
+
+def order_table_html(plan: list) -> str:
+    scale = 30  # 막대 전체 길이 = 30일
+    today = date.today()
+    rows = ""
+    for p in plan:
+        late = (today - p["order_deadline"]).days
+        when = f"{late}일 지남" if late > 0 else "오늘" if late == 0 else f"{-late}일 남음"
+        rows += f'''
+<div class="{_ORDER_CLASS[p["urgency"]]}">
+  <div class="what">{escape(p["tool_name"])}<small>재고 {p["stock_qty"]:,}개, 하루 {p["avg_daily_usage"]:g}개 사용</small></div>
+  <div class="stock"><div class="track"><b style="width:{min(p["days_left"] / scale, 1):.0%}"></b><s style="left:{min(p["lead_time_days"] / scale, 1):.0%}"></s></div><small>{p["days_left"]}일치 남음, 납기 {p["lead_time_days"]}일</small></div>
+  <div class="to"><span class="num">{p["order_deadline"]:%m/%d}</span><small>{when}</small></div>
+  <div class="to"><span class="num">{p["order_qty"]:,}개</span><small>{p["order_cost"]:,}원</small></div>
+</div>'''
+    return ('<div class="options orders"><div class="head"><div>공구</div><div>남은 재고</div>'
+            f'<div class="to">주문 마감</div><div class="to">권장 수량</div></div>{rows}</div>')
+
+
 _EXAMPLES = {
     "정상": (298.1, 308.6, 1551, 42.8, 0, "M"),
     "주의": (298.1, 308.6, 1550, 40.0, 215, "M"),
@@ -316,76 +375,16 @@ with tab1:
 # Tab 2: 구매수요 예측 대시보드
 # ════════════════════════════════════════════════════════
 with tab2:
-    st.subheader("공구 재고 현황 & 주문 권장")
-
     try:
-        engine2 = create_engine(f"sqlite:///{DB_PATH}")
-        df_inv = pd.read_sql("""
-            SELECT e.tool_id, e.tool_name, e.stock_qty,
-                   e.avg_daily_usage, e.lead_time_days, e.unit_price
-            FROM erp_inventory e
-            JOIN (
-                SELECT tool_id, MAX(order_date) AS max_date
-                FROM erp_inventory GROUP BY tool_id
-            ) l ON e.tool_id = l.tool_id AND e.order_date = l.max_date
-        """, engine2)
+        plan = order_plan(date.today())
     except Exception:
         st.warning("erp_inventory 테이블이 없습니다. `python pipeline/etl.py`를 실행하세요.")
-        df_inv = None
-
-    if df_inv is not None and not df_inv.empty:
-        from datetime import date as _date, timedelta
-        today = _date.today()
-
-        df_inv["소진까지(일)"] = (df_inv["stock_qty"] / df_inv["avg_daily_usage"]).round().astype(int)
-        df_inv["소진예상일"]   = df_inv["소진까지(일)"].apply(lambda d: today + timedelta(days=d))
-        df_inv["주문마감일"]   = df_inv.apply(
-            lambda r: today + timedelta(days=r["소진까지(일)"] - r["lead_time_days"]), axis=1
-        )
-        df_inv["상태"] = df_inv["주문마감일"].apply(
-            lambda d: "🔴 긴급" if d <= today else ("🟡 주의" if d <= today + timedelta(days=7) else "🟢 정상")
-        )
-
-        display_df = df_inv[["tool_id", "tool_name", "stock_qty", "avg_daily_usage",
-                              "소진까지(일)", "소진예상일", "상태"]].copy()
-        display_df.columns = ["ID", "공구명", "재고", "일소모", "소진까지(일)", "소진예상일", "상태"]
-        display_df["소진예상일"] = display_df["소진예상일"].astype(str)
-        st.dataframe(display_df, use_container_width=True, hide_index=True)
-
-        st.divider()
-        st.subheader("재고 소진 예상일 (일수)")
-        fig_bar2 = go.Figure(go.Bar(
-            x=df_inv["소진까지(일)"],
-            y=df_inv["tool_name"],
-            orientation="h",
-            marker_color=df_inv["상태"].map(
-                {"🔴 긴급": "#d62728", "🟡 주의": "#ffd700", "🟢 정상": "#2ca02c"}
-            ),
-            text=df_inv["소진까지(일)"].astype(str) + "일",
-            textposition="outside",
-        ))
-        fig_bar2.add_vline(x=14, line_dash="dash", line_color="orange",
-                           annotation_text="2주", annotation_position="top")
-        x_max = max(int(df_inv["소진까지(일)"].max()), 14)
-        fig_bar2.update_layout(xaxis_title="남은 일수", height=300,
-                               margin=dict(t=40, b=40, l=90, r=70))
-        fig_bar2.update_xaxes(fixedrange=True, range=[0, x_max * 1.15])
-        fig_bar2.update_yaxes(fixedrange=True, automargin=True)
-        st.plotly_chart(fig_bar2, use_container_width=True,
-                         config={"displayModeBar": False, "scrollZoom": False})
-
-        urgent = df_inv[df_inv["상태"] == "🔴 긴급"]
-        if not urgent.empty:
-            st.error(f"**즉시 주문 필요 공구 {len(urgent)}종**")
-            for _, row in urgent.iterrows():
-                recommended = int(row["avg_daily_usage"] * 30 +
-                                  row["lead_time_days"] * row["avg_daily_usage"] * 1.5)
-                st.markdown(
-                    f"- **{row['tool_name']}** ({row['tool_id']}): {recommended}개 주문 권장 "
-                    f"— 마감 {row['주문마감일'].strftime('%m/%d')}"
-                )
-        else:
-            st.success("현재 긴급 주문 필요 공구 없음")
+    else:
+        st.html(order_summary_html(plan))
+        st.html('<div class="section">공구별 주문 계획</div>' + order_table_html(plan)
+                + '<p class="note">막대는 남은 재고, 세로선은 납기입니다. 막대가 세로선보다 짧으면 이미 늦은 것입니다.<br>'
+                  '권장 수량 = 30일 사용량 + 안전재고(납기 × 하루 사용량 × 1.5). '
+                  '합성 재고 데이터의 마지막 값을 오늘 재고로 보고 계산했습니다.</p>')
 
 # ════════════════════════════════════════════════════════
 # Tab 3: AI 질의응답 (영구 채팅 이력)

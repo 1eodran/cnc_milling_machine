@@ -1,4 +1,5 @@
 import sqlite3
+from datetime import date
 import pytest
 from pathlib import Path
 import sys
@@ -58,3 +59,18 @@ def test_recommend_order(monkeypatch, erp_db):
     result = m.recommend_order_tool.invoke({})
     assert isinstance(result, str)
     assert len(result) > 0
+
+
+def test_order_plan_sorts_by_deadline_and_calculates_quantity(monkeypatch, erp_db):
+    import agents.procurement_agent as m
+    monkeypatch.setattr(m, "DB_PATH", erp_db)
+    drill, endmill = m.order_plan(date(2026, 1, 10))
+
+    # 드릴: 12 / 2.8 = 4일치, 납기 5일 → 하루 늦음
+    assert (drill["tool_id"], drill["days_left"]) == ("T002", 4)
+    assert (drill["order_deadline"], drill["urgency"]) == (date(2026, 1, 9), "긴급")
+    assert (drill["order_qty"], drill["order_cost"]) == (105, 840_000)
+
+    # 엔드밀: 45 / 3.2 = 14일치, 납기 7일 → 7일 남음
+    assert (endmill["tool_id"], endmill["days_left"]) == ("T001", 14)
+    assert (endmill["order_deadline"], endmill["urgency"]) == (date(2026, 1, 17), "주의")
