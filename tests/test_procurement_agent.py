@@ -71,6 +71,8 @@ def test_order_plan_sorts_by_deadline_and_calculates_quantity(monkeypatch, erp_d
     assert (drill["order_deadline"], drill["urgency"]) == (date(2026, 1, 9), "긴급")
     assert (drill["order_qty"], drill["order_cost"]) == (105, 840_000)
 
+    assert m.order_plan(date(2026, 1, 10), cover_days=14)[0]["order_qty"] == 60
+
     # 엔드밀: 45 / 3.2 = 14일치, 납기 7일 → 7일 남음
     assert (endmill["tool_id"], endmill["days_left"]) == ("T001", 14)
     assert (endmill["order_deadline"], endmill["urgency"]) == (date(2026, 1, 17), "주의")

@@ -31,8 +31,9 @@ _LATEST_SQL = """
 """
 
 
-def order_plan(today: date) -> list[dict]:
-    """공구별 주문 마감일과 권장 수량을 급한 순서로 계산합니다. 화면과 Agent가 함께 씁니다."""
+def order_plan(today: date, cover_days: int = 30) -> list[dict]:
+    """공구별 주문 마감일과 권장 수량(cover_days일 사용량 + 안전재고)을 급한 순서로 계산합니다.
+    화면과 Agent가 함께 씁니다."""
     engine = create_engine(f"sqlite:///{DB_PATH}")
     with engine.connect() as conn:
         rows = conn.execute(text(_LATEST_SQL)).mappings().fetchall()
@@ -50,7 +51,7 @@ def order_plan(today: date) -> list[dict]:
             urgency = "주의"
         else:
             urgency = "정상"
-        qty = int(usage * 30 + lead * usage * 1.5)  # 30일 사용량 + 안전재고
+        qty = int(usage * cover_days + lead * usage * 1.5)
         plan.append({
             **r,
             "days_left": days_left,

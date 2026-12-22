@@ -6,7 +6,7 @@ CNC 밀링 머신 - 설비 고장 예측 & 구매수요 예측 AI Agent 대시�
 import os
 import sqlite3
 import sys
-from datetime import date
+from datetime import date, timedelta
 from html import escape
 from pathlib import Path
 
@@ -26,6 +26,7 @@ from agents.failure_agent import run_failure_agent
 from agents.procurement_agent import order_plan, run_procurement_agent
 from agents.router import choose_agent
 from machine_drawing import machine_html
+from tool_drawing import CHART_DAYS, stock_chart_html, tool_icon_html
 
 # ── 페이지 설정 ──────────────────────────────────────────────────────
 st.set_page_config(
@@ -257,19 +258,27 @@ _ORDER_CLASS = {"긴급": "critical", "주의": "caution", "정상": "normal"}
 
 
 def order_rows_html(plan: list) -> str:
+    today = date.today()
     rows = ""
     for p in plan:
-        late = (date.today() - p["order_deadline"]).days
+        late = (today - p["order_deadline"]).days
         when = f"{late}일 지남" if late > 0 else "오늘 마감" if late == 0 else f"{-late}일 남음"
         if p["urgency"] == "정상":
-            order = "<small>아직 주문할 필요 없음</small>"
+            order = "<small>여유 있음</small>"
         else:
             order = f'<span class="num">{p["order_qty"]:,}개</span><small>{p["order_cost"]:,}원</small>'
+        # 마감이 지났으면 오늘, 아니면 마감일에 주문한다고 본다
+        arrival_day = max(p["days_left"], p["lead_time_days"])
+        dates = f"{p['depletion_date']:%m/%d} 소진"
+        if arrival_day <= CHART_DAYS:
+            dates += f", {today + timedelta(days=arrival_day):%m/%d} 도착"
+        chart = stock_chart_html(p["stock_qty"], p["avg_daily_usage"], p["order_qty"], arrival_day,
+                                 f"앞으로 {CHART_DAYS}일 재고: {dates}")
         rows += f'''
 <div class="{_ORDER_CLASS[p["urgency"]]}">
-  <div class="what">{escape(p["tool_name"])}<small>재고 {p["stock_qty"]:,}개, 하루 {p["avg_daily_usage"]:g}개 사용</small></div>
-  <div class="stock"><div class="track"><b style="width:{min(p["days_left"] / 30, 1):.0%}"></b></div><small>{p["days_left"]}일치 남음, 납기 {p["lead_time_days"]}일</small></div>
-  <div class="to"><span class="num">{p["order_deadline"]:%m/%d}까지</span><small>{when}</small></div>
+  <div class="tool">{tool_icon_html(p["tool_name"])}<div class="what">{escape(p["tool_name"])}<small>재고 {p["stock_qty"]:,}개, {p["days_left"]}일치 남음</small></div></div>
+  <div class="stock">{chart}<small><span>{dates}</span><span>{CHART_DAYS}일 뒤</span></small></div>
+  <div class="to"><span class="num">{p["order_deadline"]:%m/%d}까지</span><small><i></i>{when}</small></div>
   <div class="to">{order}</div>
 </div>'''
     return f'<div class="options orders">{rows}</div>'
@@ -378,23 +387,34 @@ with tab1:
 # ════════════════════════════════════════════════════════
 # Tab 2: 구매수요 예측 대시보드
 # ════════════════════════════════════════════════════════
-with tab2:
+@st.fragment
+def order_tab() -> None:
+    st.session_state.setdefault("cover_days", 30)
+    cover_days = st.session_state.cover_days
     try:
-        plan = order_plan(date.today())
+        plan = order_plan(date.today(), cover_days)
     except Exception:
         st.warning("erp_inventory 테이블이 없습니다. `python pipeline/etl.py`를 실행하세요.")
-    else:
-        # 오늘 주문할 것, 없으면 이번 주에 주문할 것
-        items = ([p for p in plan if p["urgency"] == "긴급"]
-                 or [p for p in plan if p["urgency"] == "주의"])
-        rest = [p for p in plan if p not in items]
-        st.html(order_card_html(items))
-        if items:
+        return
+
+    # 오늘 주문할 것, 없으면 이번 주에 주문할 것
+    items = ([p for p in plan if p["urgency"] == "긴급"]
+             or [p for p in plan if p["urgency"] == "주의"])
+    rest = [p for p in plan if p not in items]
+    st.html(order_card_html(items))
+    if items:
+        with st.container(horizontal=True, vertical_alignment="bottom"):
+            st.segmented_control("며칠 쓸 양을 주문할까요?", [14, 30, 60], key="cover_days",
+                                 format_func=lambda d: f"{d}일", required=True)
             st.download_button("주문서 내려받기", order_sheet(items), f"주문서_{date.today()}.csv",
-                               "text/csv", on_click="ignore")
-        if rest:
-            st.html(f'<div class="section">다음 주문</div>{order_rows_html(rest)}')
-        st.html('<p class="note">주문 수량은 30일 사용량에 안전재고를 더한 값입니다.</p>')
+                               "text/csv", on_click="ignore", icon=":material/download:")
+    if rest:
+        st.html(f'<div class="section">다음 주문</div>{order_rows_html(rest)}')
+    st.html(f'<p class="note">주문 수량은 {cover_days}일 사용량에 안전재고를 더한 값입니다.</p>')
+
+
+with tab2:
+    order_tab()
 
 # ════════════════════════════════════════════════════════
 # Tab 3: AI 질의응답 (영구 채팅 이력)
