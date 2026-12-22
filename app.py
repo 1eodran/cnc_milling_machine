@@ -29,6 +29,7 @@ from tool_drawing import CHART_DAYS, stock_chart_html, tool_icon_html
 # ── 페이지 설정 ──────────────────────────────────────────────────────
 st.set_page_config(
     page_title="CNC 설비 고장 예측",
+    page_icon=str(ROOT_DIR / "assets" / "favicon.svg"),
     layout="wide",
     initial_sidebar_state="collapsed",
 )
