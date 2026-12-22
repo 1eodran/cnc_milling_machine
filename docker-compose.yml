@@ -4,12 +4,12 @@
 services:
   api:
     build: .
-    image: cnc-milling-machine
+    image: ghcr.io/1eodran/cnc_milling_machine
     restart: unless-stopped
     command: uvicorn api.main:app --host 0.0.0.0 --port 8000
 
   app:
-    image: cnc-milling-machine
+    image: ghcr.io/1eodran/cnc_milling_machine
     restart: unless-stopped
     depends_on: [api]
     # 센서·재고·생산 표는 켤 때마다 CSV로 다시 만들고, 대화 기록은 그대로 둔다
