@@ -8,7 +8,7 @@
 |---|---|---|
 | 2026.06 (고도화 2026.12) | 개인 사이드 프로젝트 | 기획 · 검토 · 테스트 |
 
-![고장 위험을 예측하고, 조건을 바꿔 보고, AI Agent에게 질문하는 시연 화면](docs/images/demo.gif)
+![고장 위험 예측, 조건 바꿔 보기, 공구 주문 시점, AI Agent 질문, 설비 현황을 차례로 보여 주는 시연 화면](docs/images/demo_full.gif)
 
 [전체 시연 영상 (43초)](https://github.com/1eodran/cnc_milling_machine/releases/download/v1.0/miri_milling_demo.mp4)
 
