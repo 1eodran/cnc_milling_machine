@@ -63,10 +63,31 @@
 
 ## 아키텍처
 
-```
-센서 CSV + 합성 ERP/MES CSV → ETL → SQLite → 공구 주문 · 설비 현황 탭
-센서 입력 → Streamlit → FastAPI (/predict, /suggest) → RandomForest + 판정 규칙 → 고장 예측 탭
-질문 → AI Agent (도구 11개) → SQLite · 고장 예측 모델 → AI 질의응답 탭
+```mermaid
+flowchart LR
+    subgraph UI["Streamlit 화면"]
+        P["고장 예측 탭"]
+        C["AI 질의응답 탭"]
+        O["공구 주문 탭"]
+        S["설비 현황 탭"]
+    end
+    API["FastAPI<br/>/predict · /suggest"]
+    A["AI Agent<br/>도구 11개"]
+    G["Groq LLM API"]
+    M["고장 판정<br/>RandomForest + 규칙"]
+    PLAN["주문 계산<br/>order_plan()"]
+    DB[("SQLite")]
+    CSV["센서 CSV<br/>합성 ERP · MES CSV"]
+
+    P -->|"센서 값"| API --> M
+    C -->|"질문"| A
+    A <-->|"도구 선택 · 답변"| G
+    A --> M
+    A --> PLAN
+    A -->|"조회"| DB
+    O --> PLAN --> DB
+    S -->|"조회"| DB
+    CSV -->|"ETL"| DB
 ```
 
 같은 계산을 두 곳에서 하면 화면과 AI의 답이 어긋날 수 있어 한 곳에 모았습니다. 고장 판정은 `models/predictor.py`를 API와 AI가, 주문 계산은 `order_plan()`을 공구 주문 탭과 AI가 함께 씁니다.
